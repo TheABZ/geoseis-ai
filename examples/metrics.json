@@ -1,0 +1,7 @@
+{
+  "relative_gather_difference": 0.139996254370798,
+  "peak_anomaly_receiver_m": 1460,
+  "cfl": 0.375,
+  "receiver_count": 50,
+  "time_steps": 650
+}
