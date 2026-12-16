@@ -1,0 +1,95 @@
+import { forward, validateModel } from './forward.mjs';
+
+export const MODEL_BOUNDS = { resistivity: [1, 10000], thickness: [0.2, 500] };
+
+export function logRms(predicted, observed) {
+  if (!observed.length || predicted.length !== observed.length) {
+    throw new RangeError('Provide matched, nonempty resistivity arrays.');
+  }
+  const squared = predicted.reduce((sum, value, i) => {
+    if (![value, observed[i]].every(item => Number.isFinite(item) && item > 0)) {
+      throw new RangeError('Resistivities must be positive and finite.');
+    }
+    return sum + (Math.log10(value) - Math.log10(observed[i])) ** 2;
+  }, 0);
+  return Math.sqrt(squared / observed.length);
+}
+
+/** Bounded Nelder–Mead over log10 resistivities and thicknesses. */
+export function invert({ model, spacings, observed, maxIterations = 320 }, report = () => {}) {
+  validateModel(model);
+  logRms(observed, observed);
+  if (spacings.length !== observed.length ||
+      !Array.from(spacings).every(value => value > 0 && Number.isFinite(value))) {
+    throw new RangeError('Provide one positive finite spacing per observation.');
+  }
+  if (!Number.isInteger(maxIterations) || maxIterations < 1) {
+    throw new RangeError('Use a positive integer iteration limit.');
+  }
+  const count = model.resistivities.length;
+  const initial = [...model.resistivities, ...model.thicknesses].map(Math.log10);
+  const bounds = initial.map((_, i) => {
+    const interval = i < count ? MODEL_BOUNDS.resistivity : MODEL_BOUNDS.thickness;
+    return interval.map(Math.log10);
+  });
+
+  function evaluate(point) {
+    const x = point.map((value, i) => Math.min(bounds[i][1], Math.max(bounds[i][0], value)));
+    const physical = x.map(value => 10 ** value);
+    const candidate = { resistivities: physical.slice(0, count), thicknesses: physical.slice(count) };
+    let rms = Infinity;
+    try {
+      rms = logRms(forward(candidate, spacings), observed);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+    return { x, model: candidate, rms };
+  }
+
+  const start = evaluate(initial);
+  if (!Number.isFinite(start.rms)) throw new RangeError('The starting model has an invalid response.');
+  const simplex = [start, ...start.x.map((value, i) => {
+    const point = [...start.x];
+    point[i] += value + 0.16 <= bounds[i][1] ? 0.16 : -0.16;
+    return evaluate(point);
+  })];
+  const history = [start.rms];
+  report(0, start.rms);
+  let converged = false;
+  for (let iteration = 1; iteration <= maxIterations; iteration += 1) {
+    simplex.sort((a, b) => a.rms - b.rms);
+    const best = simplex[0];
+    const worst = simplex.at(-1);
+    const secondWorst = simplex.at(-2);
+    const centroid = best.x.map((_, i) =>
+      simplex.slice(0, -1).reduce((sum, vertex) => sum + vertex.x[i], 0) / best.x.length);
+    const trial = scale => evaluate(centroid.map((value, i) => value + scale * (value - worst.x[i])));
+    const reflected = trial(1);
+    if (reflected.rms < best.rms) {
+      const expanded = trial(2);
+      simplex[simplex.length - 1] = expanded.rms < reflected.rms ? expanded : reflected;
+    } else if (reflected.rms < secondWorst.rms) {
+      simplex[simplex.length - 1] = reflected;
+    } else {
+      const outside = reflected.rms < worst.rms;
+      const contracted = trial(outside ? 0.5 : -0.5);
+      if (contracted.rms < (outside ? reflected.rms : worst.rms)) {
+        simplex[simplex.length - 1] = contracted;
+      } else {
+        for (let i = 1; i < simplex.length; i += 1) {
+          simplex[i] = evaluate(best.x.map((value, j) => (value + simplex[i].x[j]) / 2));
+        }
+      }
+    }
+    const rms = Math.min(...simplex.map(vertex => vertex.rms));
+    history.push(rms);
+    report(iteration, rms);
+    const diameter = Math.max(...simplex.flatMap(vertex => vertex.x.map((value, i) => Math.abs(value - best.x[i]))));
+    if (diameter < 1e-5) {
+      converged = true;
+      break;
+    }
+  }
+  simplex.sort((a, b) => a.rms - b.rms);
+  return { model: simplex[0].model, rms: simplex[0].rms, history, converged };
+}
