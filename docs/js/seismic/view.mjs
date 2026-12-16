@@ -9,48 +9,60 @@ const display = (value, unit) => Number.isFinite(value) ? format(value) + ' ' + 
 
 export function mountSeismic(panel) {
   panel.innerHTML = `
-    <header class="lab-heading">
-      <h1>2D Seismic Refraction &amp; Ray Tracer</h1>
-      <p>Trace P-wave paths through two horizontal layers and inspect their arrival times.</p>
-    </header>
     <div class="workbench">
       <aside class="controls" aria-label="Seismic controls">
-        <div class="panel">
-          <div class="panel-title"><h2>Velocity model</h2></div>
+        <section class="panel" data-segment="01" data-subject="Velocity model">
+          <details class="segment-guide" open>
+            <summary data-step="1"><h2>Velocity model &amp; geophone spread</h2></summary>
+            <p>Set P-wave speeds v₁ and v₂ (m/s) above and below the interface at depth h (m). Snell’s law permits a critically refracted head wave only when <strong>v₂ &gt; v₁</strong>. The maximum offset sets the distance to the last of 24 geophones.</p>
+          </details>
           <label class="field-label">Geological preset<select class="select" id="seismic-preset"></select></label>
           <div id="seismic-inputs" class="layer-editor"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-title"><h2>Refraction diagnostics</h2></div>
-          <dl class="metrics">
-            <div><dt>Critical angle</dt><dd id="critical-angle"></dd></div>
-            <div><dt>Critical distance</dt><dd id="critical-distance"></dd></div>
-            <div><dt>Intercept time</dt><dd id="intercept-time"></dd></div>
-            <div><dt>Crossover distance</dt><dd id="crossover-distance" class="key"></dd></div>
-          </dl>
+        </section>
+        <section class="panel seismic-diagnostics" data-segment="04" data-subject="Kinematics">
+          <details class="segment-guide" open>
+            <summary data-step="3"><h2>Refraction diagnostics</h2></summary>
+            <p>The critical distance marks where a head wave first becomes possible. It only beats the direct wave beyond the crossover, so a short spread can miss the faster layer in first arrivals. The receiver cards compare travel times at the selected offset.</p>
+          </details>
           <p id="seismic-notice" class="notice" role="status" hidden></p>
-        </div>
-        <div class="panel">
-          <div class="panel-title"><h2>Receiver arrivals</h2></div>
-          <label class="field-label">Receiver offset<select class="select" id="receiver-select"></select></label>
-          <dl class="metrics receiver-metrics">
-            <div><dt>Direct</dt><dd id="direct-time"></dd></div>
-            <div><dt>Reflected</dt><dd id="reflected-time"></dd></div>
-            <div><dt>Head wave</dt><dd id="head-time"></dd></div>
-            <div><dt>First arrival</dt><dd id="first-time" class="key"></dd></div>
+          <dl class="metrics">
+            <div><dt>Critical angle <span>i<sub>c</sub></span></dt><dd id="critical-angle"></dd><dd class="hint">Incidence from the vertical</dd></div>
+            <div><dt>Critical distance <span>x<sub>crit</sub></span></dt><dd id="critical-distance"></dd><dd class="hint">First possible head wave</dd></div>
+            <div><dt>Intercept time <span>t<sub>i</sub></span></dt><dd id="intercept-time"></dd><dd class="hint">Extrapolated to zero offset</dd></div>
+            <div><dt>Crossover distance <span>x<sub>cross</sub></span></dt><dd id="crossover-distance" class="key"></dd><dd class="hint">Direct and head times tie</dd></div>
           </dl>
-        </div>
+          <h3 class="arrivals-title">Receiver arrivals <span id="receiver-label"></span></h3>
+          <dl class="metrics receiver-metrics">
+            <div><dt>Direct <span>t<sub>d</sub></span></dt><dd id="direct-time"></dd><dd class="hint">Surface path</dd></div>
+            <div><dt>Reflected <span>t<sub>r</sub></span></dt><dd id="reflected-time"></dd><dd class="hint">Interface return</dd></div>
+            <div><dt>Head wave <span>t<sub>h</sub></span></dt><dd id="head-time"></dd><dd class="hint">Critical refraction</dd></div>
+            <div><dt>First arrival <span>t<sub>min</sub></span></dt><dd id="first-time" class="key"></dd><dd class="hint">Earliest wave</dd></div>
+          </dl>
+        </section>
       </aside>
       <div class="visuals">
-        <div class="panel visual-panel">
-          <div class="panel-title"><h2>Subsurface ray paths</h2><div class="legend" id="section-legend"></div></div>
+        <section class="panel visual-panel" data-segment="02" data-subject="Ray geometry">
+          <details class="segment-guide" open>
+            <summary data-step="2"><h2>Subsurface ray paths</h2></summary>
+            <p>The <strong class="direct">direct wave</strong> travels along the surface at v₁. The <strong class="reflected">reflection</strong> bounces off the interface at depth h. The <strong class="head">head wave</strong> reaches the interface at i<sub>c</sub> = arcsin(v₁/v₂), travels along the top of layer 2 at v₂ and returns at the same angle.</p>
+          </details>
+          <div class="plot-tools">
+            <div class="legend" id="section-legend"></div>
+            <label class="field-label receiver-choice">Receiver offset<select class="select" id="receiver-select"></select></label>
+          </div>
           <div class="chart-host" id="ray-section"></div>
-          <p class="panel-note">Hover or select a surface receiver to inspect its ray paths and arrivals.</p>
-        </div>
-        <div class="panel visual-panel">
-          <div class="panel-title"><h2>Time–distance curve</h2><div class="legend" id="travel-legend"></div></div>
+          <div class="panel-note velocity-key">
+            <span id="upper-label"></span><span id="lower-label"></span>
+          </div>
+        </section>
+        <section class="panel visual-panel" data-segment="03" data-subject="Travel times">
+          <details class="segment-guide" open>
+            <summary><h2>Time–distance curve</h2></summary>
+            <p>The direct and head-wave slopes are 1/v₁ and 1/v₂ in seconds per metre, so flatter lines indicate faster travel. The highlighted first arrival switches to the head wave beyond x<sub>cross</sub>. Select a geophone on either plot to link its paths to the arrival markers below.</p>
+          </details>
+          <div class="legend" id="travel-legend"></div>
           <div class="chart-host" id="travel-plot"></div>
-        </div>
+        </section>
       </div>
     </div>`;
 
@@ -75,6 +87,7 @@ export function mountSeismic(panel) {
     const x = offset(index);
     const arrivals = solver.at(x);
     select.value = String(index);
+    get('receiver-label').textContent = select.selectedOptions[0].text;
     get('direct-time').textContent = display(milliseconds(arrivals.direct.time), 'ms');
     get('reflected-time').textContent = display(milliseconds(arrivals.reflected.time), 'ms');
     get('head-time').textContent = display(milliseconds(arrivals.head?.time), 'ms');
@@ -133,14 +146,13 @@ export function mountSeismic(panel) {
     const { svg, x, y, left, right, top, bottom } = chart;
     const interfaceY = y(model.h);
     svg.prepend(
-      SVG('rect', { x: left, y: top, width: right - left, height: interfaceY - top, fill: '#23374b' }),
-      SVG('rect', { x: left, y: interfaceY, width: right - left, height: bottom - interfaceY, fill: '#263c3c' }),
+      SVG('rect', { x: left, y: top, width: right - left, height: interfaceY - top, class: 'upper-layer' }),
+      SVG('rect', { x: left, y: interfaceY, width: right - left, height: bottom - interfaceY, class: 'lower-layer' }),
     );
     pathLine(svg, [[left, interfaceY], [right, interfaceY]], 'axis-line');
-    svg.append(
-      SVG('text', { x: left + 12, y: top + 23, class: 'section-label' }, `Upper layer · ${format(model.v1)} m/s`),
-      SVG('text', { x: left + 12, y: interfaceY + 22, class: 'section-label' }, `Half-space · ${format(model.v2)} m/s`),
-    );
+    // Keep the layer key outside the ray field at every receiver offset.
+    get('upper-label').textContent = `Upper layer · ${format(model.v1)} m/s`;
+    get('lower-label').textContent = `Half-space · ${format(model.v2)} m/s`;
     const rays = SVG('g', { 'aria-hidden': 'true', 'pointer-events': 'none' });
     const receivers = SVG('g');
     svg.append(rays, receivers);
@@ -234,7 +246,7 @@ export function mountSeismic(panel) {
     get('intercept-time').textContent = display(milliseconds(critical?.interceptTime), 'ms');
     get('crossover-distance').textContent = display(critical?.crossover, 'm');
     notice.textContent = !critical ? 'No critically refracted head wave for v₂ ≤ v₁.' :
-      critical.crossover > model.spread ? 'Crossover lies outside the receiver spread. Increase the maximum offset to see the head wave become the first arrival.' : '';
+      critical.crossover > model.spread ? 'Crossover lies outside the receiver spread. The direct wave arrives first at every geophone.' : '';
     notice.hidden = !notice.textContent;
     select.replaceChildren(...offsets().map((value, i) => new Option(`R${i + 1} · ${format(value)} m`, i)));
     renderSection();
