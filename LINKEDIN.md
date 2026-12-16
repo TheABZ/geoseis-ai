@@ -1,13 +1,16 @@
-# Suggested LinkedIn announcement (after publishing and reviewing)
+# GeoSeis AI
 
-Introducing GeoSeis AI — a computational geophysics prototype exploring how seismic waves respond to subsurface velocity contrasts.
+GeoSeis AI pairs a browser workbench for geophysical modeling with a local Python benchmark. Both use synthetic models.
 
-The project combines a 2-D acoustic finite-difference solver, synthetic seismic shot gathers and Isolation Forest anomaly screening. In the default benchmark, adding a low-velocity inclusion produced a 14.0% relative change in the simulated receiver gather. Five automated tests passed locally.
+**Live workbench on GitHub Pages**
 
-An important distinction: this is synthetic forward modelling, not field-validated inversion. Receiver anomaly scores indicate changes in recorded signals, not the location of a geological target.
+https://theabz.github.io/geoseis-ai/
 
-The repository includes reproducible Python code, example data, visualizations, tests and an optional Streamlit interface. I welcome feedback on numerical dispersion, acquisition design and future migration workflows.
+- **1D Vertical Electrical Sounding (VES) Forward & Inversion Lab.** Model Schlumberger apparent resistivity for two to four horizontal layers, inspect the geological column and Dar Zarrouk parameters, and fit a synthetic sounding by minimizing log-RMS misfit.
+- **2D Seismic Refraction & Ray Tracer.** Explore direct, reflected, and critically refracted arrivals in a two-layer velocity model. Both the ray paths and travel-time curves update as you change the model or select a receiver.
 
-Repository: [insert verified public GitHub URL]
+The **Python acoustic benchmark** uses a 2D finite-difference solver to compare synthetic shot gathers with and without a low-velocity inclusion. The default case produces a 14.0% relative L2 difference between the gathers. Isolation Forest ranks receiver-trace differences against the matched baseline.
 
-#ComputationalGeophysics #ScientificComputing #Python #Seismology #OpenSource
+**Source code and documentation**
+
+https://github.com/TheABZ/geoseis-ai
