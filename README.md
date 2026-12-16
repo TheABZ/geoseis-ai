@@ -1,75 +1,95 @@
 # GeoSeis AI
 
-A reproducible educational prototype for 2-D acoustic seismic forward modelling and unsupervised receiver-trace anomaly screening. All inputs and outputs are synthetic. No field data or paid services are required.
+**[Open the live interactive workbench](https://theabz.github.io/geoseis-ai/)**
 
-![Synthetic benchmark](examples/benchmark.png)
+GeoSeis AI pairs a browser workbench for electrical sounding and seismic travel-time modeling with a Python benchmark for acoustic wave propagation and receiver-trace anomaly screening. Both use synthetic models. The workbench runs entirely in the browser, and the Python benchmark runs locally.
 
-## Quick start
+## Interactive browser workbench
 
-Python 3.10+; from the repository root:
+The workbench uses native JavaScript ES modules, SVG plots, and a Web Worker. GitHub Pages serves `docs/` from `main`. It requires no backend, npm install, or build step. [Workbench source](docs/)
 
-```sh
-python -m venv .venv
-# Linux/macOS: source .venv/bin/activate
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python -m pytest -q
-python -m geoseis.demo --output examples
-streamlit run app.py
-```
+### 1D Vertical Electrical Sounding (VES) Forward & Inversion Lab
 
-## Browser workbench
+Choose a synthetic sounding, then adjust the resistivity and thickness of a trial model with two to four horizontal layers. The bottom layer is an infinite half-space. The log–log plot compares predicted apparent resistivity with the synthetic observations as a function of current-electrode half-spacing $AB/2$. The observations use seeded Gaussian noise with a standard deviation of 2.5% of the modeled response. **Reveal True Model** shows the model and noiseless curve used to generate the observations. [Synthetic sounding presets](docs/js/ves/presets.mjs)
 
-The static workbench in [`docs/`](docs/index.html) provides a 1D Schlumberger VES modeling and inversion lab and a 2D horizontal two-layer seismic refraction ray tracer. It uses synthetic inputs and runs with plain JavaScript and SVG. Publish the `/docs` folder with GitHub Pages, or serve it locally over HTTP so the inversion worker can load:
+The forward model uses the Pekeris–Koefoed resistivity-transform recursion and a 19-point Schlumberger linear filter in the small potential-electrode spacing limit, $MN/AB \to 0$. The depth-scaled geological column shows the trial layers, and the diagnostics report the curve type and Dar Zarrouk parameters. For layer thickness $h_i$ and resistivity $\rho_i$, longitudinal conductance is $S = \sum_i h_i/\rho_i$ in siemens and transverse resistance is $T = \sum_i h_i\rho_i$ in $\Omega\,\mathrm{m}^2$. Both sums include only finite layers. [Forward model](docs/js/ves/forward.mjs) · [Filter coefficients and references](docs/js/ves/schlumberger-filter.mjs)
+
+Manual fitting and automatic inversion use the same log-RMS misfit over the sampled spacings.
+
+$$
+\mathrm{RMS}_{\log} = \sqrt{\frac{1}{N}\sum_{j=1}^{N}
+\left[\log_{10}\!\left(\frac{\rho_{a,j}^{\mathrm{pred}}}{\rho_{a,j}^{\mathrm{obs}}}\right)\right]^2}
+$$
+
+Automatic inversion runs bounded Nelder–Mead in a Web Worker, starting from the chosen trial model. The convergence plot tracks the best misfit at each iteration. Different layer models can fit the same sounding, even at low misfit. The filter is approximate. The numerical suite checks it against an independent two-layer image-source reference with a 5.5% pointwise relative tolerance for that fixture. [Inversion code](docs/js/ves/inversion.mjs) · [Reference fixture](tests/web/fixtures/ves-two-layer.json)
+
+### 2D Seismic Refraction & Ray Tracer
+
+Adjust the upper and lower P-wave velocities, interface depth, and receiver spread for two horizontal layers with a surface source and receivers. Select a receiver in either the ray cross-section or the travel-time plot to see the corresponding paths and arrivals. The plot shows direct, reflected, and critically refracted head waves where they exist, along with the first-arrival envelope. The default preset uses 1,800 m/s above 2,500 m/s, a 550 m interface depth, and a 3,200 m receiver spread. [Ray tracer](docs/js/seismic/rays.mjs) · [Velocity presets](docs/js/seismic/presets.mjs)
+
+A head wave exists when the lower layer is faster. Its branch begins at the critical distance $x_{\mathrm{crit}}$. The crossover distance $x_{\mathrm{cross}}$ is where the head-wave and direct travel times are equal. Beyond that offset, the head wave is the first arrival. The intercept time is the zero-offset extrapolation of the head-wave line. These calculations describe ray geometry and travel times for a flat interface. The separate Python benchmark computes pressure waveforms.
+
+### Run the workbench locally
+
+From the repository root, serve the static files over HTTP so the JavaScript modules and inversion worker can load.
 
 ```sh
 python -m http.server 3000 --directory docs
 ```
 
-Open `http://localhost:3000/`. Run the JavaScript numerical suite from the repository root with Node.js:
+Open [http://localhost:3000/](http://localhost:3000/).
+
+## Python acoustic benchmark
+
+The Python solver advances the 2D constant-density acoustic pressure equation with centered second-order finite differences. The default run uses a 160 × 100 grid at 10 m spacing, a 1.5 ms time step, and a 15 Hz Ricker source. It applies a pressure-release top boundary and sponge damping along the sides and bottom. The default model has 1,800 and 2,500 m/s layers and a 1,350 m/s elliptical inclusion. The solver records pressure at 50 receivers at source depth and accumulates squared pressure over time on the grid. [Solver](geoseis/model.py)
+
+The benchmark compares the inclusion model with a matched baseline that omits the inclusion. For each receiver, it divides the RMS and peak absolute amplitudes of the residual trace by the corresponding baseline amplitudes, then uses Isolation Forest to rank the resulting two-feature vectors. The default 650-step run has a Courant number of 0.375 and a relative L2 gather difference of about 14.0%. The highest score is at receiver $x = 1{,}460$ m, while the inclusion is centered at $x = 960$ m. The scores rank statistical atypicality within the synthetic gather. Calibrated probabilities and target localization fall outside the benchmark’s scope. [Benchmark metrics](examples/metrics.json) · [Technical report](GeoSeis_AI_Technical_Report.pdf)
+
+The benchmark assumes an exactly known, noiseless baseline and a constant-density acoustic medium. Numerical dispersion depends on the grid spacing and wavelength. The accumulated squared-pressure image represents simulated illumination.
+
+### Run the benchmark and Streamlit app
+
+Use Python 3.11 for the same version as GitHub Actions. From the repository root, create and activate a virtual environment.
 
 ```sh
+python -m venv .venv
+source .venv/bin/activate
+```
+
+On Windows PowerShell, use `.\.venv\Scripts\Activate.ps1` instead of the activation line above.
+
+```sh
+python -m pip install -r requirements.txt
+python -m geoseis.demo --output benchmark-output
+```
+
+The CLI writes a benchmark figure, an NPZ archive, and JSON metrics to the specified directory. The committed examples include the four-panel figure, the metrics, and named NumPy arrays for the velocity grids, time samples, receiver indices, gathers, illumination, screening features, and scores. [Example files](examples/)
+
+To open the optional local dashboard, run the command below. It lets you vary the source frequency and toggle the inclusion, then displays the velocity grid, shot gather, and receiver scores.
+
+```sh
+python -m streamlit run app.py
+```
+
+## Numerical tests
+
+Run both suites from the repository root. GitHub Actions runs the Python suite with Python 3.11 and the JavaScript suite with Node.js 24 on pushes and pull requests.
+
+```sh
+python -m pytest -q
 node --test tests/web/*.test.mjs
 ```
 
-The 19-point VES filter is approximate. The included two-layer image-source reference documents its benchmark accuracy, and the inversion minimizes the log RMS for the selected layer count and starting model. Different layer models can fit the same synthetic sounding.
+The Python tests cover CFL rejection, repeatability, wavefield symmetry, the response to the inclusion, and screening of identical gathers. The JavaScript tests cover seismic arrivals and their distance thresholds, VES response limits, curve types, Dar Zarrouk parameters, filter accuracy on the reference fixture, and reduction of inversion misfit. [Python tests](tests/test_model.py) · [JavaScript tests](tests/web/) · [CI workflows](.github/workflows/)
 
-## Method
+## Repository map
 
-The scalar pressure field obeys the constant-density acoustic equation `p_tt = v(x,z)^2 (p_xx + p_zz) + s`. Centered second-order finite differences advance the field on a 10 m square grid, with 1.5 ms time steps and a 15 Hz Ricker pulse. A simple sponge damps side and bottom reflections; the top is pressure-release. The discrete source is normalized in arbitrary units. The Courant number must not exceed 1/sqrt(2). The default model is 160 by 100 cells with a 1800 m/s upper layer, 2500 m/s lower layer and 1350 m/s elliptical inclusion. Fifty receivers are placed at source depth. The reference has no inclusion. Isolation Forest ranks traces using normalized RMS and peak differences against that reference. Scores are not probabilities.
-
-## Reproduced benchmark
-
-- Courant number: 0.375; 650 time steps, 50 receivers.
-- Relative L2 gather difference: 0.139996 (14.0%).
-- Highest anomaly score at receiver x=1460 m. This is not the inclusion center (960 m); trace scores cannot localize a subsurface target.
-- Five automated tests passed in the build environment, including CFL rejection, repeatability, symmetry, perturbation response and identical-survey residuals.
-
-`examples/synthetic.npz` stores arrays with named keys; `metrics.json` records numerical results. Load with `numpy.load('examples/synthetic.npz')`. The example plot is generated by the CLI, not an external image.
-
-## Limitations and next steps
-
-This is forward modelling, not seismic inversion or migration. The energy panel shows simulated illumination, not recovered geology. The baseline is exactly known and noiseless; field surveys rarely offer that advantage. Constant density, 2-D geometry, simple damping and second-order spatial differences omit elastic waves, attenuation, anisotropy and realistic acquisition. Numerical dispersion can be significant at high frequencies or low velocities. No field validation, convergence study, classification accuracy or localization performance is claimed. Future work: grid convergence, noise sensitivity, multiple shots, absorbing boundaries and reverse-time migration with independent validation.
-
-## Repository layout
-
-- `geoseis/model.py`: forward solver and screening
-- `geoseis/demo.py`: deterministic benchmark CLI
-- `app.py`: optional Streamlit interface
-- `tests/`: automated numerical checks
-- `examples/`: generated data, plot and metrics
-- `LINKEDIN.md`: suggested launch copy
-
-## Publishing
-
-Create an empty public repository named `geoseis-ai` at https://github.com/new (no generated README), then run:
-
-```sh
-git init -b main
-git add .
-git commit -m "Initial synthetic seismic benchmark"
-git remote add origin https://github.com/TheABZ/geoseis-ai.git
-git push -u origin main
-```
-
-Optional: connect the public repository at https://share.streamlit.io/ and select `app.py`. Free hosting is subject to provider availability and quotas. No hosted deployment is claimed.
+| Path | Contents |
+| --- | --- |
+| [`docs/`](docs/) | Static workbench, SVG plotting, JavaScript solvers, and VES inversion worker |
+| [`geoseis/`](geoseis/) | Python acoustic solver, trace screening, and benchmark CLI |
+| [`app.py`](app.py) | Optional local Streamlit dashboard |
+| [`examples/`](examples/) | Generated benchmark figure, metrics, and synthetic arrays |
+| [`tests/`](tests/) | Python and JavaScript numerical tests and the VES reference fixture |
+| [`GeoSeis_AI_Technical_Report.pdf`](GeoSeis_AI_Technical_Report.pdf) | Methods, results, and limitations of the Python benchmark |
+| [`LINKEDIN.md`](LINKEDIN.md) | Draft announcement for the Python benchmark |
