@@ -13,7 +13,8 @@ function showLab() {
   document.documentElement.dataset.lab = active;
   names.forEach((name, i) => {
     const selected = name === active;
-    const panel = document.getElementById(name);
+    // Keep the hash as a route so fragment navigation never scrolls past the tabs.
+    const panel = document.getElementById(tabs[i].getAttribute('aria-controls'));
     tabs[i].setAttribute('aria-selected', String(selected));
     tabs[i].tabIndex = selected ? 0 : -1;
     panel.hidden = !selected;

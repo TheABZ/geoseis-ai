@@ -6,12 +6,14 @@ export function logRms(predicted, observed) {
   if (!observed.length || predicted.length !== observed.length) {
     throw new RangeError('Provide matched, nonempty resistivity arrays.');
   }
-  const squared = predicted.reduce((sum, value, i) => {
+  let squared = 0;
+  for (let i = 0; i < observed.length; i += 1) {
+    const value = predicted[i];
     if (![value, observed[i]].every(item => Number.isFinite(item) && item > 0)) {
       throw new RangeError('Resistivities must be positive and finite.');
     }
-    return sum + (Math.log10(value) - Math.log10(observed[i])) ** 2;
-  }, 0);
+    squared += (Math.log10(value) - Math.log10(observed[i])) ** 2;
+  }
   return Math.sqrt(squared / observed.length);
 }
 

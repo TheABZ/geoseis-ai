@@ -144,10 +144,9 @@ export function responsivePlot(host, render) {
   let previous;
   const observer = new ResizeObserver(() => {
     const width = Math.round(host.clientWidth);
-    if (width > 0 && width !== previous) {
-      previous = width;
-      render();
-    }
+    if (width === previous) return;
+    previous = width;
+    if (width > 0) render();
   });
   observer.observe(host);
 }
@@ -170,13 +169,16 @@ export function rangeControl(label, bounds, value, change, { logarithmic = false
   number.setAttribute('aria-label', label);
   number.min = min;
   number.max = max;
-  number.step = precision;
-  range.min = logarithmic ? Math.log10(min) : min;
-  range.max = logarithmic ? Math.log10(max) : max;
-  range.step = logarithmic ? 0.001 : precision;
+  // Typed values and inversion results can be finer than the slider increment.
+  number.step = 'any';
+  // An integral number of log steps makes both physical bounds reachable.
+  const logSteps = 4000;
+  range.min = logarithmic ? 0 : min;
+  range.max = logarithmic ? logSteps : max;
+  range.step = logarithmic ? 1 : precision;
 
-  const toRange = next => logarithmic ? Math.log10(next) : next;
-  let current = value;
+  const toRange = next => logarithmic ? logSteps * Math.log(next / min) / Math.log(max / min) : next;
+  let current = Number(value.toFixed(2));
   function paintRange(next) {
     range.setAttribute('aria-valuetext', format(next));
     const fraction = (Number(range.value) - Number(range.min)) / (Number(range.max) - Number(range.min));
@@ -185,11 +187,12 @@ export function rangeControl(label, bounds, value, change, { logarithmic = false
   function set(next) {
     range.value = toRange(next);
     paintRange(next);
-    number.value = Number(next.toFixed(2));
+    number.value = next;
   }
   range.addEventListener('input', () => {
     const raw = Number(range.value);
-    const next = logarithmic ? Math.round(10 ** raw / precision) * precision : raw;
+    const physical = logarithmic ? min * (max / min) ** (raw / logSteps) : raw;
+    const next = Math.round(physical / precision) * precision;
     current = Math.max(min, Math.min(max, Number(next.toFixed(2))));
     number.value = current;
     paintRange(current);
@@ -203,14 +206,19 @@ export function rangeControl(label, bounds, value, change, { logarithmic = false
     paintRange(next);
     change(next);
   });
-  number.addEventListener('change', () => {
+  function commitNumber() {
     const candidate = number.valueAsNumber;
+    // Valid edits already reached the model on input. Focusing a rounded
+    // inversion result must not overwrite the full-precision fit on blur.
+    if (Number.isFinite(candidate) && candidate >= min && candidate <= max) return;
     const next = Number.isFinite(candidate) ? Math.max(min, Math.min(max, candidate)) : current;
     set(next);
     if (next !== current) change(next);
     current = next;
-  });
-  set(value);
+  }
+  number.addEventListener('change', commitNumber);
+  number.addEventListener('blur', commitNumber);
+  set(current);
   row.append(title, range, number);
   return row;
 }

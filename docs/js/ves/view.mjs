@@ -94,7 +94,11 @@ export function mountVes(panel) {
   }
 
   function stop() {
-    worker?.terminate();
+    if (worker) {
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
+    }
     worker = undefined;
     run.disabled = false;
     cancel.hidden = true;

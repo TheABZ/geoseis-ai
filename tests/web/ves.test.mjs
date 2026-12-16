@@ -32,9 +32,22 @@ test('finite-layer Dar Zarrouk parameters exclude the half-space', () => {
   assert.deepEqual(darZarrouk(model), { S: 0.25, T: 820 });
 });
 
-test('19-point filter agrees with independent two-layer image-source curve within 5.5%', () => {
+test('19-point filter agrees with the two-layer image-source fixture within 0.01%', () => {
   const predicted = forward(fixture.model, fixture.spacings);
-  predicted.forEach((value, i) => close(value, fixture.apparent[i], 0.055));
+  predicted.forEach((value, i) => close(value, fixture.apparent[i], 0.0001));
+});
+
+test('conductive half-space matches the image-source series within 0.05%', () => {
+  const model = { resistivities: [100, 10], thicknesses: [12] };
+  const spacings = [...fixture.spacings, 24];
+  const k = (10 - 100) / (10 + 100);
+  forward(model, spacings).forEach((value, i) => {
+    let images = 0;
+    for (let m = 1; m <= 400; m += 1) {
+      images += k ** m / (1 + (2 * m * 12 / spacings[i]) ** 2) ** 1.5;
+    }
+    close(value, 100 * (1 + 2 * images), 0.0005);
+  });
 });
 
 test('curve classification follows each overlapping three-layer sequence', () => {
@@ -59,6 +72,7 @@ test('log RMS uses base-10 ratios and rejects invalid or unmatched inputs', () =
   assert.equal(logRms([100, 1], [10, 10]), 1);
   assert.throws(() => logRms([100], [0]), RangeError);
   assert.throws(() => logRms([100, 100], [10]), RangeError);
+  assert.throws(() => logRms(new Array(2), [10, 20]), RangeError);
   assert.throws(() => forward(fixture.model, [0]), RangeError);
 });
 

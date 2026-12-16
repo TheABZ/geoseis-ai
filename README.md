@@ -21,7 +21,7 @@ $$
 \left[\log_{10}\!\left(\frac{\rho_{a,j}^{\mathrm{pred}}}{\rho_{a,j}^{\mathrm{obs}}}\right)\right]^2}
 $$
 
-Automatic inversion runs bounded Nelder–Mead in a Web Worker, starting from the chosen trial model. The convergence plot tracks the best misfit at each iteration. Different layer models can fit the same sounding, even at low misfit. The filter is approximate. The numerical suite checks it against an independent two-layer image-source reference with a 5.5% pointwise relative tolerance for that fixture. [Inversion code](docs/js/ves/inversion.mjs) · [Reference fixture](tests/web/fixtures/ves-two-layer.json)
+Automatic inversion runs bounded Nelder–Mead in a Web Worker, starting from the chosen trial model. The convergence plot tracks the best misfit at each iteration. Different layer models can fit the same sounding, even at low misfit. The approximate filter is tested against two-layer image-source solutions. The pointwise relative tolerances are 0.01% for the resistive half-space fixture and 0.05% for the conductive half-space test. Accuracy can vary with layer contrast and spacing. [Inversion code](docs/js/ves/inversion.mjs) · [Reference fixture](tests/web/fixtures/ves-two-layer.json)
 
 ### 2D Seismic Refraction & Ray Tracer
 

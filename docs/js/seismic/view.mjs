@@ -74,7 +74,7 @@ export function mountSeismic(panel) {
     const index = hovered ?? selected;
     const x = offset(index);
     const arrivals = solver.at(x);
-    select.value = selected;
+    select.value = String(index);
     get('direct-time').textContent = display(milliseconds(arrivals.direct.time), 'ms');
     get('reflected-time').textContent = display(milliseconds(arrivals.reflected.time), 'ms');
     get('head-time').textContent = display(milliseconds(arrivals.head?.time), 'ms');
@@ -265,8 +265,14 @@ export function mountSeismic(panel) {
     hovered = null;
     updateSelection();
   });
-  responsivePlot(section, renderSection);
-  responsivePlot(travel, renderTravel);
+  responsivePlot(section, () => {
+    hovered = null;
+    renderSection();
+  });
+  responsivePlot(travel, () => {
+    hovered = null;
+    renderTravel();
+  });
   renderControls();
   refresh();
 }
