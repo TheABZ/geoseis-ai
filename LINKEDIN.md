@@ -2,6 +2,8 @@
 
 GeoSeis AI pairs a browser workbench for geophysical modeling with a local Python benchmark. Both use synthetic models.
 
+Built by Gabriel Chiazor Unomah · THEABZBRAND
+
 **Live workbench on GitHub Pages**
 
 https://theabz.github.io/geoseis-ai/
@@ -14,3 +16,5 @@ The **Python acoustic benchmark** uses a 2D finite-difference solver to compare 
 **Source code and documentation**
 
 https://github.com/TheABZ/geoseis-ai
+
+https://www.linkedin.com/in/gabriel-unomah-56730023a/

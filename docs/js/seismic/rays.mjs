@@ -1,3 +1,5 @@
+/** @author Gabriel Chiazor Unomah (THEABZBRAND) */
+
 /** Surface source and receivers over a horizontal interface, SI units. */
 export function solveRays({ v1, v2, h }) {
   if (![v1, v2, h].every(value => Number.isFinite(value) && value > 0)) {
