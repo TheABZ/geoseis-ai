@@ -82,6 +82,10 @@ node --test tests/web/*.test.mjs
 
 The Python tests cover CFL rejection, repeatability, wavefield symmetry, the response to the inclusion, and screening of identical gathers. The JavaScript tests cover seismic arrivals and their distance thresholds, VES response limits, curve types, Dar Zarrouk parameters, filter accuracy on the reference fixture, and reduction of inversion misfit. [Python tests](tests/test_model.py) · [JavaScript tests](tests/web/) · [CI workflows](.github/workflows/)
 
+## Author
+
+Gabriel Chiazor Unomah (B.Sc. Physics, University of Lagos) developed GeoSeis AI under THEABZBRAND. [Live workbench](https://theabz.github.io/geoseis-ai/) · [GitHub](https://github.com/TheABZ) · [LinkedIn](https://www.linkedin.com/in/gabriel-unomah-56730023a/)
+
 ## Repository map
 
 | Path | Contents |
@@ -92,4 +96,4 @@ The Python tests cover CFL rejection, repeatability, wavefield symmetry, the res
 | [`examples/`](examples/) | Generated benchmark figure, metrics, and synthetic arrays |
 | [`tests/`](tests/) | Python and JavaScript numerical tests and the VES reference fixture |
 | [`GeoSeis_AI_Technical_Report.pdf`](GeoSeis_AI_Technical_Report.pdf) | Methods, results, and limitations of the Python benchmark |
-| [`LINKEDIN.md`](LINKEDIN.md) | Draft announcement for the Python benchmark |
+| [`LINKEDIN.md`](LINKEDIN.md) | Draft announcement for the workbench and Python benchmark |

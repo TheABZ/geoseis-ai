@@ -1,3 +1,4 @@
+/** @author Gabriel Chiazor Unomah (THEABZBRAND) */
 import { schlumbergerFilter } from './schlumberger-filter.mjs';
 
 const positive = value => Number.isFinite(value) && value > 0;

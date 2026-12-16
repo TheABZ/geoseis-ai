@@ -1,3 +1,4 @@
+/** @author Gabriel Chiazor Unomah (THEABZBRAND) */
 import { mountVes } from './ves/view.mjs';
 import { mountSeismic } from './seismic/view.mjs';
 

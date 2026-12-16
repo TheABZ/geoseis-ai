@@ -23,10 +23,19 @@ button, select { color: inherit; }
 :focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
 .frame { width: min(1480px, 100%); margin: auto; padding-inline: clamp(16px, 3.2vw, 50px); }
 .site-header { background: #101925; border-bottom: 1px solid #233044; }
-.brand { height: 66px; display: flex; align-items: center; gap: 11px; font-size: 19px; font-weight: 720; letter-spacing: -.025em; }
+.brand { display: flex; align-items: center; gap: 11px; padding-block: 13px; }
+.brand svg { flex: none; }
+.brand-copy { min-width: 0; }
+.brand-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 19px; font-weight: 720; letter-spacing: -.025em; }
 .brand-ai { color: var(--teal); }
-.brand-divider { height: 21px; border-left: 1px solid var(--line); margin-inline: 8px 4px; }
-.brand-context { color: var(--muted); font-size: 13px; font-weight: 500; letter-spacing: 0; }
+.brand-context { border-left: 1px solid var(--line); padding-inline-start: 12px; color: var(--muted); font-size: 13px; font-weight: 500; letter-spacing: 0; }
+.brand-credit { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.brand-credit span { color: #c7d9e5; font-weight: 650; }
+.site-footer { background: #101925; border-top: 1px solid #233044; }
+.footer-content { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 24px; padding-block: 16px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.footer-links { display: flex; flex-wrap: wrap; gap: 5px 16px; }
+.footer-links a { color: #c7d9e5; text-underline-offset: 3px; }
+.footer-links a:hover { color: var(--teal); }
 .tabs { display: flex; gap: 26px; border-bottom: 1px solid var(--line); }
 .tabs a { display: flex; gap: 9px; align-items: center; color: var(--muted); padding: 19px 4px 14px; text-decoration: none; font-size: 13px; border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 650; }
 .tabs a:hover { color: #fff; }
@@ -133,9 +142,10 @@ h3, .field-label { color: var(--muted); font-size: 12px; font-weight: 640; }
 @media (max-width: 560px) {
   .tabs { gap: 11px; }
   .tabs a { padding: 12px 0; font-size: 11px; }
-  .brand { height: 58px; }
-  .brand-divider { margin-inline: 2px; }
-  .brand-context { font-size: 11px; }
+  .brand { gap: 9px; padding-block: 10px; }
+  .brand-title { gap: 4px 8px; font-size: 18px; }
+  .brand-context { padding-inline-start: 8px; font-size: 11px; }
+  .brand-credit { font-size: 11px; }
   .visual-pair { grid-template-columns: 1fr; }
   .visual-panel { padding-inline: 9px; }
   .panel-title { gap: 6px; }
