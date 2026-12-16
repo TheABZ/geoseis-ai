@@ -1,3 +1,5 @@
+from numbers import Integral, Real
+
 import numpy as np
 from sklearn.ensemble import IsolationForest
 
@@ -11,18 +13,37 @@ def velocity_model(nz=100, nx=160, anomaly=True):
     return v
 
 
+def _interior_indices(values, size):
+    indices = np.asarray(values)
+    if (indices.ndim != 1 or indices.size == 0 or indices.dtype.kind not in 'iuf'
+            or not np.isfinite(indices).all() or np.any(indices != np.floor(indices))
+            or np.any(indices < 1) or np.any(indices >= np.asarray(size) - 1)):
+        raise ValueError('use a nonempty vector of integer grid indices inside the boundary')
+    return indices.astype(np.intp)
+
+
 def simulate(v, dx=10., dt=.0015, steps=650, frequency=15., source=None, receivers=None):
-    """Second-order 2-D constant-density acoustic finite differences."""
+    """Run the 2-D acoustic solver with a (z, x) point source and receiver x indices at source depth."""
     v = np.asarray(v, dtype=float)
     if v.ndim != 2 or min(v.shape) < 5 or not np.isfinite(v).all() or np.any(v <= 0):
         raise ValueError('velocity must be a positive finite 2-D grid')
-    if min(dx, dt, frequency) <= 0 or steps < 1 or v.max()*dt/dx > 1/np.sqrt(2):
+    if not isinstance(steps, Integral) or isinstance(steps, bool) or steps < 1:
+        raise ValueError('steps must be a positive integer')
+    if any(not isinstance(value, Real) or isinstance(value, bool)
+           or not np.isfinite(value) or value <= 0 for value in (dx, dt, frequency)):
+        raise ValueError('dx, dt and frequency must be positive and finite')
+    if v.max()*dt/dx > 1/np.sqrt(2):
         raise ValueError('invalid sampling or unstable CFL number')
     nz, nx = v.shape
-    source = (8, nx//2) if source is None else source
-    receivers = np.arange(5, nx-5, 3) if receivers is None else np.asarray(receivers, dtype=int)
-    if not (1 <= source[0] < nz-1 and 1 <= source[1] < nx-1) or np.any((receivers < 1)|(receivers >= nx-1)):
-        raise ValueError('source or receiver outside interior')
+    if source is None:
+        source = (8 if nz >= 10 else nz//2, nx//2)
+    if np.shape(source) != (2,):
+        raise ValueError('source must be a (z, x) pair')
+    # A list in nxt[source] would select whole rows instead of a single cell.
+    source = tuple(_interior_indices(source, v.shape))
+    if receivers is None:
+        receivers = np.arange(5, nx-5, 3) if nx > 10 else np.arange(1, nx-1)
+    receivers = _interior_indices(receivers, nx)
     z, x = np.indices(v.shape)
     # Sponge on sides and bottom; top is a pressure-release boundary.
     edge = np.minimum(np.minimum(x, nx-1-x), nz-1-z)
@@ -47,9 +68,11 @@ def simulate(v, dx=10., dt=.0015, steps=650, frequency=15., source=None, receive
 
 def screen(gather, baseline, seed=42):
     """Rank anomalous receiver traces relative to a known reference survey."""
-    gather, baseline = np.asarray(gather), np.asarray(baseline)
-    if gather.shape != baseline.shape or gather.ndim != 2 or gather.shape[1] < 3:
-        raise ValueError('matched 2-D gathers with at least three traces required')
+    # Subtraction and squaring can wrap in the input integer dtype.
+    gather, baseline = np.asarray(gather, dtype=float), np.asarray(baseline, dtype=float)
+    if (gather.shape != baseline.shape or gather.ndim != 2 or gather.shape[0] == 0
+            or gather.shape[1] < 3 or not np.isfinite(gather).all() or not np.isfinite(baseline).all()):
+        raise ValueError('matched finite 2-D gathers with samples and at least three traces required')
     residual = gather-baseline
     scale = np.sqrt(np.mean(baseline**2, axis=0))+1e-12
     features = np.column_stack([np.sqrt(np.mean(residual**2, axis=0))/scale,
