@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-lab="ves">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>GeoSeis AI | Geophysical Modeling Workbench</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./js/main.mjs"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="frame brand">
+      <svg aria-hidden="true" viewBox="0 0 36 36" width="36" height="36">
+        <rect width="36" height="36" rx="8" fill="#163743"/>
+        <path d="M6 20h5l3-8 5 14 4-10 2 4h5" stroke="#52dbc4" stroke-width="2" fill="none" stroke-linejoin="round"/>
+      </svg>
+      <span>GeoSeis<span class="brand-ai"> AI</span></span>
+      <span class="brand-divider"></span>
+      <span class="brand-context">Simulation Workbench</span>
+    </div>
+  </header>
+  <main class="frame">
+    <nav class="tabs" role="tablist" aria-label="Modeling modules">
+      <a id="tab-ves" role="tab" aria-controls="ves" aria-selected="true" href="#ves">
+        <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m2 7 8-4 8 4-8 4-8-4Zm0 4 8 4 8-4M2 15l8 4 8-4"/></svg>
+        <span>1D VES Forward &amp; Inversion Lab</span>
+      </a>
+      <a id="tab-seismic" role="tab" aria-controls="seismic" aria-selected="false" tabindex="-1" href="#seismic">
+        <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M1 10h4l3-6 4 12 3-6h4"/></svg>
+        <span>2D Seismic Refraction &amp; Ray Tracer</span>
+      </a>
+    </nav>
+    <section id="ves" role="tabpanel" aria-labelledby="tab-ves"></section>
+    <section id="seismic" role="tabpanel" aria-labelledby="tab-seismic" hidden></section>
+  </main>
+  <noscript><p class="frame">Enable JavaScript to run the modeling engines.</p></noscript>
+</body>
+</html>

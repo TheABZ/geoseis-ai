@@ -18,6 +18,22 @@ python -m geoseis.demo --output examples
 streamlit run app.py
 ```
 
+## Browser workbench
+
+The static workbench in [`docs/`](docs/index.html) provides a 1D Schlumberger VES modeling and inversion lab and a 2D horizontal two-layer seismic refraction ray tracer. It uses synthetic inputs and runs with plain JavaScript and SVG. Publish the `/docs` folder with GitHub Pages, or serve it locally over HTTP so the inversion worker can load:
+
+```sh
+python -m http.server 3000 --directory docs
+```
+
+Open `http://localhost:3000/`. Run the JavaScript numerical suite from the repository root with Node.js:
+
+```sh
+node --test tests/web/*.test.mjs
+```
+
+The 19-point VES filter is approximate. The included two-layer image-source reference documents its benchmark accuracy, and the inversion minimizes the log RMS for the selected layer count and starting model. Different layer models can fit the same synthetic sounding.
+
 ## Method
 
 The scalar pressure field obeys the constant-density acoustic equation `p_tt = v(x,z)^2 (p_xx + p_zz) + s`. Centered second-order finite differences advance the field on a 10 m square grid, with 1.5 ms time steps and a 15 Hz Ricker pulse. A simple sponge damps side and bottom reflections; the top is pressure-release. The discrete source is normalized in arbitrary units. The Courant number must not exceed 1/sqrt(2). The default model is 160 by 100 cells with a 1800 m/s upper layer, 2500 m/s lower layer and 1350 m/s elliptical inclusion. Fifty receivers are placed at source depth. The reference has no inclusion. Isolation Forest ranks traces using normalized RMS and peak differences against that reference. Scores are not probabilities.
