@@ -48,20 +48,32 @@
     </div>
   </header>
   <main class="frame">
-    <nav class="tabs" role="tablist" aria-label="Modeling modules">
-      <a id="tab-ves" role="tab" aria-controls="panel-ves" aria-selected="true" href="#ves">
-        <svg class="icon" aria-hidden="true"><use href="#layers"/></svg>
-        <span>1D VES Forward &amp; Inversion Lab</span>
-      </a>
-      <a id="tab-seismic" role="tab" aria-controls="panel-seismic" aria-selected="false" tabindex="-1" href="#seismic">
-        <svg class="icon" aria-hidden="true"><use href="#trace"/></svg>
-        <span>2D Seismic Refraction &amp; Ray Tracer</span>
-      </a>
-    </nav>
+    <div class="module-bar">
+      <nav class="tabs" role="tablist" aria-label="Modeling modules">
+        <a id="tab-ves" role="tab" aria-controls="panel-ves" aria-selected="true" href="#ves">
+          <svg class="icon" aria-hidden="true"><use href="#layers"/></svg>
+          <span>1D VES Forward &amp; Inversion Lab</span>
+        </a>
+        <a id="tab-seismic" role="tab" aria-controls="panel-seismic" aria-selected="false" tabindex="-1" href="#seismic">
+          <svg class="icon" aria-hidden="true"><use href="#trace"/></svg>
+          <span>2D Seismic Refraction &amp; Ray Tracer</span>
+        </a>
+      </nav>
+      <div class="share-model">
+        <button type="button" class="button" id="copy-model">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 .3l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.3l-4 4a5 5 0 0 0 7 7l2-2"/></svg>
+          Copy Model Link
+        </button>
+        <div id="share-result" role="status" hidden>
+          <span></span>
+          <input aria-label="Model URL" readonly hidden>
+        </div>
+      </div>
+    </div>
     <nav class="workflow" aria-label="Modeling workflow">
       <button type="button"><b>1</b> Configure <span>subsurface </span>model</button>
       <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>
-      <button type="button"><b>2</b> Inspect <span>synthetic </span>response</button>
+      <button type="button"><b>2</b> Inspect <span>modeled </span>response</button>
       <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>
       <button type="button"><b>3</b> <span id="workflow-action">Fit</span> parameters</button>
     </nav>

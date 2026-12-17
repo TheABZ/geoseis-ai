@@ -4,7 +4,8 @@ import { mountSeismic } from './seismic/view.mjs';
 
 const modules = { ves: mountVes, seismic: mountSeismic };
 const names = Object.keys(modules);
-const mounted = new Set();
+const mounted = new Map();
+const initialLab = names.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'ves';
 const tabs = names.map(name => document.querySelector('#tab-' + name));
 
 const toggle = document.getElementById('guide-toggle');
@@ -66,7 +67,6 @@ function showLab() {
   const hash = location.hash.slice(1);
   const active = names.includes(hash) ? hash : 'ves';
   document.documentElement.dataset.lab = active;
-  updateWorkflow();
   names.forEach((name, i) => {
     const selected = name === active;
     // Keep the hash as a route so fragment navigation never scrolls past the tabs.
@@ -75,11 +75,12 @@ function showLab() {
     tabs[i].tabIndex = selected ? 0 : -1;
     panel.hidden = !selected;
     if (selected && !mounted.has(name)) {
-      modules[name](panel);
+      const params = new URLSearchParams(name === initialLab ? location.search : '');
+      mounted.set(name, modules[name](panel, params));
       prepareSegments(panel);
-      mounted.add(name);
     }
   });
+  updateWorkflow();
   updateGuideState(Boolean(document.querySelector('[role="tabpanel"]:not([hidden]) .segment-guide[open]')));
 }
 
@@ -91,5 +92,37 @@ document.querySelector('.tabs').addEventListener('keydown', event => {
   location.hash = names[next];
   tabs[next].focus();
 });
+const result = document.getElementById('share-result');
+let dismiss;
+document.getElementById('copy-model').addEventListener('click', async () => {
+  const lab = document.documentElement.dataset.lab;
+  const state = mounted.get(lab)();
+  const url = new URL(location.href);
+  url.search = new URLSearchParams(state);
+  url.hash = lab;
+  const fallback = result.querySelector('input');
+  const status = result.querySelector('span');
+  clearTimeout(dismiss);
+  fallback.hidden = true;
+  result.hidden = false;
+  const privacy = state.target === 'field' ? ' Field readings are excluded. The link opens Forward Modeling.' : '';
+  try {
+    await navigator.clipboard.writeText(url.href);
+    status.textContent = 'Model link copied.' + privacy;
+    dismiss = setTimeout(() => { result.hidden = true; }, 4500);
+  } catch {
+    status.textContent = 'Copy this model link.' + privacy;
+    fallback.value = url.href;
+    fallback.hidden = false;
+    fallback.select();
+  }
+});
+document.addEventListener('click', event => {
+  if (!event.target.closest('.share-model')) result.hidden = true;
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') result.hidden = true;
+});
+
 window.addEventListener('hashchange', showLab);
 showLab();

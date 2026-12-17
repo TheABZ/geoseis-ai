@@ -40,3 +40,50 @@ export function sounding(preset) {
   });
   return { spacings, observed };
 }
+
+// Illustrative pairs for editing in the field-data drawer, not a field survey.
+export const fieldExample = `AB/2 (m), Apparent Resistivity (Ohm-m)
+0.5, 171
+1, 165
+2, 168
+3, 163
+5, 158
+7, 147
+10, 129
+15, 100
+20, 79
+30, 63
+50, 71
+75, 101
+100, 132
+150, 186
+250, 264
+400, 360
+800, 520`;
+
+export function parseFieldData(text) {
+  const pairs = [];
+  let header = true;
+  for (const [index, line] of text.split(/\r\n?|\n/).entries()) {
+    if (!line.trim() || line.trimStart().startsWith('#')) continue;
+    const fields = line.split(/[,\t]/).map(value => value.trim());
+    if (header && fields.length === 2 && /^ab\s*\/\s*2|^ab_half_m/i.test(fields[0]) &&
+        /^(apparent|rho|ρ|observed)/i.test(fields[1])) {
+      header = false;
+      continue;
+    }
+    header = false;
+    const values = fields.map(Number);
+    if (fields.length !== 2 || !fields.every(value => /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) ||
+        !values.every(value => Number.isFinite(value) && value > 0)) {
+      throw new RangeError(`Line ${index + 1}: enter two positive finite numbers separated by a comma or tab.`);
+    }
+    pairs.push(values);
+  }
+  // Retain replicate observations and their weights in the least-squares fit.
+  pairs.sort((a, b) => a[0] - b[0]);
+  if (!pairs.length || pairs[0][0] === pairs.at(-1)[0]) {
+    throw new RangeError('Enter measurements at two or more distinct AB/2 spacings.');
+  }
+  return { spacings: pairs.map(pair => pair[0]), observed: pairs.map(pair => pair[1]) };
+}

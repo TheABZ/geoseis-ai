@@ -75,7 +75,7 @@ h1 { font-size: 17px; font-weight: 600; letter-spacing: -.015em; line-height: 1.
 .workbench { display: grid; grid-template-columns: clamp(365px, 31vw, 448px) minmax(0, 1fr); gap: var(--gap); align-items: start; padding-bottom: 32px; }
 .controls, .visuals { display: grid; gap: var(--gap); }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: var(--gap); }
-.visual-panel { container-type: inline-size; }
+.visual-panel { position: relative; container-type: inline-size; }
 .segment-guide { margin-bottom: 18px; }
 summary { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 7px; list-style: none; scroll-margin-top: 32px; }
 summary::-webkit-details-marker { display: none; }
@@ -290,4 +290,51 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
   .wordmark { font-size: 18px; }
   .wordmark svg { width: 29px; height: 29px; }
   .select { padding-left: 8px; font-size: 12.5px; }
+}
+
+/* Share and export controls stay separate from the collapsible summaries. */
+.module-bar { display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--line); }
+.module-bar .tabs { flex: 1; border: 0; }
+.share-model { position: relative; flex: none; }
+#copy-model .icon { color: var(--teal); }
+#share-result { position: absolute; right: 0; top: calc(100% + 8px); z-index: 3; width: min(286px, 87vw); background: var(--surface); border: 1px solid var(--edge); border-radius: 7px; box-shadow: 0 6px 18px #05091180; padding: 12px; color: #d0f8ef; font-size: 13px; line-height: 1.5; }
+#share-result input { width: 100%; margin-top: 8px; }
+.chart-downloads, .plot-actions { display: flex; align-items: center; }
+.chart-downloads { border: 1px solid var(--edge); border-radius: 6px; background: var(--surface); }
+.chart-downloads button { padding: 6px 9px; color: #c7d9ea; font: 600 11.5px var(--mono); letter-spacing: .03em; }
+.chart-downloads button + button { border-left: 1px solid var(--edge); }
+.chart-downloads button:hover { color: var(--teal); background: #54e3c812; }
+.visual-panel > .chart-downloads { position: absolute; top: calc(var(--gap) - 5px); right: var(--gap); z-index: 1; }
+.visual-panel > .chart-downloads + details .guide-button { margin-right: 97px; }
+.visual-pair .chart-downloads { float: right; margin-top: -4px; }
+.visual-pair .chart-downloads:not([hidden]) + h3 { margin-right: 92px; }
+.visual-pair h3 { line-height: 1.45; min-height: 25px; }
+.visual-pair .chart-host { clear: both; }
+.plot-actions { flex-wrap: wrap; gap: 10px 16px; }
+.csv, #edit-field, #apply-field { color: var(--teal); font-weight: 550; padding: 7px 10px; }
+#field-editor, #edit-field { margin-top: 12px; }
+#field-editor .hint { color: var(--muted); font-size: 12px; line-height: 1.5; margin-top: 6px; }
+#field-input { display: block; width: 100%; resize: vertical; font: 13px/1.5 var(--mono); background: var(--surface); color: inherit; padding: 10px; border: 1px solid var(--edge); border-radius: 6px; margin-top: 9px; tab-size: 4; }
+#field-editor .toolbar { margin-block: 9px; }
+@container (max-width: 420px) {
+  .visual-panel > .chart-downloads + details .guide-button { font-size: 0; gap: 0; }
+  .visual-panel > .chart-downloads + details .segment-label { max-width: calc(100cqw - 120px); }
+  .visual-pair h3 { font-size: 13px; }
+}
+@media (max-width: 880px) {
+  .module-bar { position: relative; display: block; }
+  .module-bar .tabs { padding-right: 150px; }
+  .module-bar .tabs a { flex: 1; }
+  .share-model { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 2; }
+  .tabs a { text-wrap: balance; }
+}
+@media (max-width: 640px) {
+  .module-bar .tabs { padding-right: 0; }
+  .module-bar { display: flex; flex-direction: column; gap: 0; border: 0; }
+  .module-bar .tabs { width: 100%; border-bottom: 1px solid var(--line); }
+  .share-model { position: relative; transform: none; align-self: end; margin-top: 10px; }
+  #copy-model { padding: 6px 9px; }
+  #field-input { font-size: 16px; }
+  .chart-downloads button { padding-block: 8px; }
+  .visual-panel > .chart-downloads { top: calc(var(--gap) - 7px); }
 }

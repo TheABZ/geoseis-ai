@@ -1,5 +1,6 @@
-import { attachTooltip, axes, chartWidth, format, legend, marker, pathLine, rangeControl, responsivePlot, SVG } from '../plot.mjs';
+import { chartDownloads, downloadCsv, attachTooltip, axes, chartWidth, format, legend, marker, pathLine, rangeControl, responsivePlot, SVG } from '../plot.mjs';
 import { seismicPresets } from './presets.mjs';
+import { seismicCsv } from '../csv.mjs';
 import { solveRays } from './rays.mjs';
 
 const branches = [['direct', 'Direct'], ['reflected', 'Reflected'], ['head', 'Head wave']];
@@ -7,7 +8,14 @@ const SIZE = 24;
 const milliseconds = t => t * 1000;
 const display = (value, unit) => Number.isFinite(value) ? format(value) + ' ' + unit : '—';
 
-export function mountSeismic(panel) {
+const fields = [
+  ['v1', 'Upper velocity v₁ (m/s)', [200, 6500], 10],
+  ['v2', 'Lower velocity v₂ (m/s)', [200, 6500], 10],
+  ['h', 'Interface depth (m)', [1, 1200], 1],
+  ['spread', 'Maximum offset (m)', [20, 10000], 10],
+];
+
+export function mountSeismic(panel, params = new URLSearchParams()) {
   panel.innerHTML = `
     <div class="workbench">
       <aside class="controls" aria-label="Seismic controls">
@@ -60,7 +68,10 @@ export function mountSeismic(panel) {
             <summary><h2>Time–distance curve</h2></summary>
             <p>The direct and head-wave slopes are 1/v₁ and 1/v₂ in seconds per metre, so flatter lines indicate faster travel. The highlighted first arrival switches to the head wave beyond x<sub>cross</sub>. Select a geophone on either plot to link its paths to the arrival markers below.</p>
           </details>
-          <div class="legend" id="travel-legend"></div>
+          <div class="plot-tools">
+            <div class="legend" id="travel-legend"></div>
+            <button class="button csv" type="button" id="seismic-csv">Export CSV</button>
+          </div>
           <div class="chart-host" id="travel-plot"></div>
         </section>
       </div>
@@ -72,15 +83,30 @@ export function mountSeismic(panel) {
   const travel = get('travel-plot');
   const select = get('receiver-select');
   const notice = get('seismic-notice');
-  let model = { ...seismicPresets[0] };
+  preset.replaceChildren(...seismicPresets.map((item, i) => new Option(item.name, i)));
+  if (seismicPresets[Number(params.get('preset'))]) preset.value = Number(params.get('preset'));
+  let model = { ...seismicPresets[Number(preset.value)] };
+  const linked = Object.fromEntries(fields.map(([key]) => [key, Number(params.get(key))]));
+  if (fields.every(([key, , [min, max]]) => linked[key] >= min && linked[key] <= max)) {
+    Object.assign(model, linked);
+  }
   let solver = solveRays(model);
-  let selected = 19;
+  const receiver = Number(params.get('receiver'));
+  let selected = Number.isInteger(receiver) && receiver >= 1 && receiver <= SIZE ? receiver - 1 : 19;
   let hovered = null;
   let renderSectionSelection;
   let renderTravelSelection;
   const offset = i => model.spread * (i + 1) / SIZE;
   const offsets = () => Array.from({ length: SIZE }, (_, i) => offset(i));
-  preset.replaceChildren(...seismicPresets.map((item, i) => new Option(item.name, i)));
+  const modelCaption = () => [
+    `v₁ = ${format(model.v1)} m/s  ·  v₂ = ${format(model.v2)} m/s`,
+    `Depth ${format(model.h)} m  ·  ${get('receiver-label').textContent}`,
+  ];
+  chartDownloads(section, 'Subsurface ray paths', get('section-legend'), modelCaption);
+  chartDownloads(travel, 'Time–distance curve', get('travel-legend'), modelCaption);
+  get('seismic-csv').addEventListener('click', () => {
+    downloadCsv('seismic-arrivals.csv', seismicCsv(model, offsets()));
+  });
 
   function updateSelection() {
     const index = hovered ?? selected;
@@ -254,12 +280,6 @@ export function mountSeismic(panel) {
   }
 
   function renderControls() {
-    const fields = [
-      ['v1', 'Upper velocity v₁ (m/s)', [200, 6500], 10],
-      ['v2', 'Lower velocity v₂ (m/s)', [200, 6500], 10],
-      ['h', 'Interface depth (m)', [1, 1200], 1],
-      ['spread', 'Maximum offset (m)', [20, 10000], 10],
-    ];
     get('seismic-inputs').replaceChildren(...fields.map(([key, label, bounds, precision]) =>
       rangeControl(label, bounds, model[key], value => {
         model[key] = value;
@@ -287,4 +307,9 @@ export function mountSeismic(panel) {
   });
   renderControls();
   refresh();
+
+  return () => ({
+    preset: preset.value, v1: model.v1, v2: model.v2, h: model.h,
+    spread: model.spread, receiver: selected + 1,
+  });
 }
