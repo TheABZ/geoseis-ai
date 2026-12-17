@@ -60,8 +60,9 @@ function logTicks([min, max], count) {
   const lo = Math.floor(Math.log10(min));
   const hi = Math.ceil(Math.log10(max));
   const all = [];
-  for (let exponent = lo; exponent <= hi; exponent += 1) {
-    for (const factor of [1, 2, 5]) {
+  const stride = Math.max(1, Math.ceil((Math.log10(max) - Math.log10(min)) / count));
+  for (let exponent = lo; exponent <= hi; exponent += stride) {
+    for (const factor of stride === 1 ? [1, 2, 5] : [1]) {
       const value = factor * 10 ** exponent;
       if (value >= min && value <= max) all.push({ value, major: factor === 1 || hi - lo <= 1 });
     }
@@ -91,7 +92,7 @@ export function axes({ width = 880, height = 350, xDomain, yDomain, xLabel, yLab
           x: across ? position : left - 10,
           y: across ? bottom + 20 : position + 4,
           'text-anchor': across ? 'middle' : 'end', class: 'tick-label',
-        }, format(value)));
+        }, log && (value >= 1e5 || value < 0.001) ? value.toExponential(0) : format(value)));
       }
     }
   }
@@ -221,4 +222,150 @@ export function rangeControl(label, bounds, value, change, { logarithmic = false
   set(current);
   row.append(title, range, number);
   return row;
+}
+
+function download(blob, filename) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
+export function downloadCsv(filename, text) {
+  download(new Blob([text], { type: 'text/csv;charset=utf-8' }), filename);
+}
+
+// Map the interactive dark theme to inks with contrast on white paper.
+const inks = {
+  predicted: '#00786c', history: '#00786c', direct: '#00786c', observed: '#bc5205',
+  reflected: '#2252aa', head: '#ba5100', truth: '#7d3bb3', first: '#657788',
+  'critical-guide': '#7d3bb3', intercept: '#7d3bb3', 'crossover-guide': '#ba5100',
+  'receiver-guide': '#596c7d', 'axis-line': '#566477', 'grid-line': '#bdcad6',
+};
+
+function printPlot(source) {
+  const copy = source.cloneNode(true);
+  const elements = copy.querySelectorAll('*');
+  source.querySelectorAll('*').forEach((original, i) => {
+    const node = elements[i];
+    const style = getComputedStyle(original);
+    const series = [...node.classList].find(name => Object.hasOwn(inks, name));
+    // Copy presentation properties, never page-relative URLs, CSS variables or interactions.
+    for (const name of ['stroke-width', 'stroke-dasharray', 'stroke-linejoin', 'opacity']) {
+      node.setAttribute(name, style.getPropertyValue(name));
+    }
+    if (node.matches('text')) {
+      node.setAttribute('font-family', 'Arial, sans-serif');
+      node.setAttribute('font-size', Math.max(11, parseFloat(style.fontSize)));
+      node.setAttribute('font-weight', style.fontWeight);
+      node.setAttribute('fill', '#14283e');
+    } else if (node.matches('line, path') && series) {
+      node.setAttribute('fill', 'none');
+      node.setAttribute('stroke', inks[series]);
+    } else if (node.matches('circle')) {
+      const accent = node.matches('.selected, .source') ? '#122a40' : '#657788';
+      const color = node.matches('.observation')
+        ? (source.closest('.forward-only') ? inks.predicted : inks.observed)
+        : inks[series];
+      node.setAttribute('fill', color ?? accent);
+      node.setAttribute('stroke', '#fff');
+    } else if (node.matches('.upper-layer, .lower-layer')) {
+      node.setAttribute('fill', node.matches('.upper-layer') ? '#e1edf9' : '#cceae3');
+    }
+    for (const attr of ['class', 'tabindex', 'role', 'aria-pressed']) node.removeAttribute(attr);
+  });
+  return copy;
+}
+
+function figure(host, title, key, caption) {
+  const chart = host.querySelector('svg.plot-svg');
+  const { width, height } = chart.viewBox.baseVal;
+  const figureWidth = width + 32;
+  const svg = SVG('svg', { 'font-family': 'Arial, sans-serif', fill: '#14283e' });
+  svg.append(SVG('title', {}, title), SVG('text', { x: 18, y: 26, 'font-size': 15, 'font-weight': 'bold' }, title));
+  let x = 18, y = 49;
+  const measure = document.createElement('canvas').getContext('2d');
+  measure.font = '12px Arial, sans-serif';
+  for (const entry of key?.children ?? []) {
+    const name = entry.querySelector('i').className;
+    const length = measure.measureText(entry.textContent).width + 42;
+    if (x + length > figureWidth) {
+      x = 18;
+      y += 20;
+    }
+    const color = inks[name];
+    if (name === 'observed') {
+      svg.append(SVG('circle', { cx: x + 9, cy: y - 4, r: 4, fill: color }));
+    } else {
+      svg.append(SVG('line', { x1: x, x2: x + 19, y1: y - 4, y2: y - 4, stroke: color,
+        'stroke-width': name === 'first' ? 5 : 2,
+        'stroke-dasharray': name.endsWith('guide') || name === 'truth' ? '5 3' : 'none' }));
+    }
+    svg.append(SVG('text', { x: x + 25, y, 'font-size': 12 }, entry.textContent));
+    x += length;
+  }
+  if (key) y += 20;
+  const plot = printPlot(chart);
+  plot.setAttribute('x', 16);
+  plot.setAttribute('y', y - 9);
+  plot.setAttribute('width', width);
+  plot.setAttribute('height', height);
+  plot.removeAttribute('class');
+  svg.append(plot);
+  y += height;
+  for (const line of caption?.() ?? []) {
+    y += 16;
+    svg.append(SVG('text', { x: 18, y, 'font-size': 12 }, line));
+  }
+  const figureHeight = y + 15;
+  svg.setAttribute('viewBox', `0 0 ${figureWidth} ${figureHeight}`);
+  svg.setAttribute('width', figureWidth);
+  svg.setAttribute('height', figureHeight);
+  svg.prepend(SVG('rect', { width: '100%', height: '100%', fill: '#fff' }));
+  return new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml;charset=utf-8' });
+}
+
+async function rasterize(svg) {
+  const image = new Image();
+  image.src = URL.createObjectURL(svg);
+  try {
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 2400;
+    canvas.height = Math.round(canvas.width * image.naturalHeight / image.naturalWidth);
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(), 'image/png'));
+  } finally {
+    URL.revokeObjectURL(image.src);
+  }
+}
+
+export function chartDownloads(host, title, key, caption) {
+  const header = document.createElement('div');
+  header.className = 'chart-downloads';
+  header.setAttribute('role', 'group');
+  header.setAttribute('aria-label', 'Download ' + title);
+  for (const format of ['PNG', 'SVG']) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = format;
+    button.title = `Download ${title} as ${format}`;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const svg = figure(host, title, key, caption);
+        download(format === 'SVG' ? svg : await rasterize(svg), `${host.id}.${format.toLowerCase()}`);
+      } catch {
+        window.alert('Unable to export this chart. Try again or choose SVG.');
+      } finally {
+        button.disabled = false;
+      }
+    });
+    header.append(button);
+  }
+  host.parentElement.prepend(header);
+  return header;
 }

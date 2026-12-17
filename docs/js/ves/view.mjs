@@ -1,8 +1,9 @@
-import { attachTooltip, axes, chartWidth, format, legend, marker, pathLine, rangeControl, responsivePlot, SVG, svgView } from '../plot.mjs';
+import { chartDownloads, downloadCsv, attachTooltip, axes, chartWidth, format, legend, marker, pathLine, rangeControl, responsivePlot, SVG, svgView } from '../plot.mjs';
 import { darZarrouk } from './dar-zarrouk.mjs';
 import { curveType, forward } from './forward.mjs';
 import { logRms, MODEL_BOUNDS } from './inversion.mjs';
-import { sounding, vesPresets } from './presets.mjs';
+import { vesCsv } from '../csv.mjs';
+import { fieldExample, parseFieldData, sounding, vesPresets } from './presets.mjs';
 
 const colors = ['#e6a45d', '#62abef', '#ad93ed', '#55c8af'];
 const trends = { H: 'Dip', K: 'Peak', A: 'Rise', Q: 'Fall' };
@@ -24,20 +25,44 @@ function startingModel(layerCount) {
   return { resistivities: [...resistivities[layerCount]], thicknesses: [9, 24, 32].slice(0, layerCount - 1) };
 }
 
-export function mountVes(panel) {
+function linkedModel(params) {
+  const read = (key, [low, high]) => {
+    const values = params.get(key)?.split(',').map(Number) ?? [];
+    return values.every(v => v >= low && v <= high) ? values : [];
+  };
+  const resistivities = read('rho', MODEL_BOUNDS.resistivity);
+  const thicknesses = read('h', MODEL_BOUNDS.thickness);
+  if (resistivities.length >= 2 && resistivities.length <= 4 && thicknesses.length === resistivities.length - 1) {
+    return { resistivities, thicknesses };
+  }
+}
+
+export function mountVes(panel, params = new URLSearchParams()) {
   panel.innerHTML = `
     <div class="workbench">
       <aside class="controls" aria-label="VES controls">
         <section class="panel" data-segment="01" data-subject="Survey">
           <details class="segment-guide" open>
-            <summary data-step="1"><h2>Survey mode &amp; synthetic target</h2></summary>
-            <p><strong>Forward modeling</strong> computes apparent resistivity ρₐ from the layers you specify. In the <strong>inversion sandbox</strong>, adjust those layers to fit noisy synthetic observations. With depth, resistivity dips (H), peaks (K), rises (A) or falls (Q), and paired letters describe successive groups of three layers.</p>
+            <summary data-step="1"><h2>Survey mode &amp; sounding data</h2></summary>
+            <p><strong>Forward modeling</strong> computes apparent resistivity ρₐ from the layers you specify. In the <strong>inversion sandbox</strong>, adjust those layers to fit synthetic or measured data. With depth, resistivity dips (H), peaks (K), rises (A) or falls (Q), and paired letters describe successive groups of three layers.</p>
           </details>
           <div class="modes" role="group" aria-label="Survey mode">
             <button type="button" id="forward-mode" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#wave"/></svg>Forward Modeling</button>
             <button type="button" id="inversion-mode" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#fit"/></svg>Inversion Sandbox</button>
           </div>
-          <label class="field-label inverse">Synthetic sounding<select class="select" id="ves-preset"></select></label>
+          <label class="field-label inverse">Sounding source<select class="select" id="ves-preset"></select></label>
+          <div class="inverse" id="field-editor" hidden>
+            <label class="field-label" for="field-input">AB/2 (m) and apparent resistivity (Ω·m)</label>
+            <p class="hint" id="field-help">Paste one pair per line, separated by a comma or tab. Replace the example before fitting your survey.</p>
+            <textarea id="field-input" rows="6" spellcheck="false" aria-describedby="field-help field-error"></textarea>
+            <p id="field-error" role="alert" class="status" data-error="true"></p>
+            <div class="toolbar">
+              <button id="apply-field" class="button" type="button">Apply data</button>
+              <button id="close-field" class="button" type="button">Cancel</button>
+            </div>
+            <p class="hint">Measurements stay in this tab. Model links exclude field data.</p>
+          </div>
+          <button id="edit-field" class="button inverse" type="button" hidden>Edit field data</button>
           <dl class="metrics fit-metrics">
             <div><dt>Curve type <span>ρ₁…ρₙ</span></dt><dd id="ves-type" class="key"></dd><dd id="curve-meaning" class="hint"></dd></div>
             <div class="inverse"><dt>Log RMS <span>ε</span></dt><dd id="ves-rms"></dd><dd class="hint">Lower means a closer fit</dd></div>
@@ -75,10 +100,13 @@ export function mountVes(panel) {
           </details>
           <div class="plot-tools">
             <div class="legend" id="ves-legend"></div>
-            <label class="check inverse"><input id="reveal-true-model" type="checkbox"> Reveal True Model</label>
+            <div class="plot-actions">
+              <label class="check inverse"><input id="reveal-true-model" type="checkbox"> Reveal True Model</label>
+              <button class="button csv" type="button" id="ves-csv">Export CSV</button>
+            </div>
           </div>
           <div class="chart-host" id="ves-plot"></div>
-          <div class="panel-note"><span>Schlumberger array</span><span id="spacing-count"></span><span class="inverse">2.5% Gaussian noise</span><span class="scale-tag">Log–log</span></div>
+          <div class="panel-note"><span>Schlumberger array</span><span id="spacing-count"></span><span id="data-origin" class="inverse"></span><span class="scale-tag">Log–log</span></div>
         </section>
         <section class="panel visual-panel" data-segment="04" data-subject="Model diagnostics">
           <details class="segment-guide" open>
@@ -107,17 +135,31 @@ export function mountVes(panel) {
   const status = get('ves-status');
   const run = get('run-inversion');
   const cancel = get('cancel-inversion');
-  let preset = vesPresets[0];
+  const fieldEditor = get('field-editor');
+  const input = get('field-input');
+  const initialPreset = Number(params.get('target'));
+  let preset = vesPresets[initialPreset] ?? vesPresets[0];
   let data = sounding(preset);
-  let model = startingModel(3);
+  let model = linkedModel(params) ?? startingModel(preset.model.resistivities.length);
   let history = [];
   let fitting = true;
   let worker;
   let historyFrame;
   const manualMessage = 'Adjust the layers manually or run auto-inversion.';
-  get('spacing-count').textContent = data.spacings.length + ' spacings';
-  presetSelect.replaceChildren(...vesPresets.map((item, i) => new Option(item.name, i)));
+  presetSelect.replaceChildren(...vesPresets.map((item, i) => new Option(item.name, i)),
+    new Option('Custom Field Data', 'custom'));
+  presetSelect.value = vesPresets.indexOf(preset);
+  input.value = fieldExample;
+  reveal.checked = params.get('truth') === '1';
   layerSelect.value = model.resistivities.length;
+
+  const curveDownloads = chartDownloads(plot, 'Apparent resistivity sounding', get('ves-legend'),
+    () => [fitting ? get('data-origin').textContent : 'Forward model']);
+  chartDownloads(column, 'Depth-scaled geological column');
+  const fitDownloads = chartDownloads(histories, 'Inversion misfit');
+  get('ves-csv').addEventListener('click', () => {
+    downloadCsv('ves-sounding.csv', vesCsv(model, fitting ? data : { spacings: data.spacings }));
+  });
 
   function message(text, error = false) {
     status.textContent = text;
@@ -138,6 +180,7 @@ export function mountVes(panel) {
   // Both modes use the same model so switching views preserves manual edits.
   function setMode(inversion) {
     if (fitting === inversion) return;
+    if (!fieldEditor.hidden) closeEditor();
     if (worker) {
       stop();
       history = [];
@@ -187,38 +230,50 @@ export function mountVes(panel) {
 
   function renderCurve() {
     const { spacings, observed } = data;
-    const all = fitting ? [...observed] : [];
-    let predicted;
+    // Sample the transform between irregular field offsets for the plotted
+    // line only. The fit and CSV use exactly the measured offsets.
+    const first = Math.log10(spacings[0]);
+    const span = Math.log10(spacings.at(-1)) - first;
+    const lineSpacings = preset ? spacings : Array.from(new Set([
+      ...spacings, ...Array.from({ length: 99 }, (_, i) => 10 ** (first + span * (i + 1) / 100)),
+    ])).sort((a, b) => a - b);
+    get('spacing-count').textContent = spacings.length + ' readings';
+    get('data-origin').textContent = preset ? '2.5% Gaussian noise' : 'Custom field data';
+    reveal.parentElement.hidden = !preset;
+    let predicted, line;
     try {
-      predicted = forward(model, spacings);
-      all.push(...predicted);
+      line = forward(model, lineSpacings);
+      predicted = preset ? line : forward(model, spacings);
       get('ves-rms').textContent = fitting ? logRms(predicted, observed).toFixed(4) : '—';
-      run.disabled = Boolean(worker);
+      run.disabled = Boolean(worker) || !fieldEditor.hidden;
     } catch (error) {
       get('ves-rms').textContent = '—';
       message(error.message, true);
       run.disabled = true;
     }
-    if (!all.length) {
+    get('ves-csv').disabled = !predicted || !fieldEditor.hidden;
+    curveDownloads.hidden = !predicted && !fitting;
+    if (curveDownloads.hidden) {
       plot.replaceChildren();
       get('ves-legend').replaceChildren();
       return;
     }
-    const truth = fitting && reveal.checked ? forward(preset.model, spacings) : null;
-    if (truth) all.push(...truth);
-    const lower = Math.min(...all);
-    const upper = Math.max(...all);
-    const divisor = Math.max(1.14, (upper / lower) ** 0.09);
+    const truth = fitting && preset && reveal.checked ? forward(preset.model, spacings) : null;
+    const values = [...(fitting ? observed : []), ...(line ?? []), ...(truth ?? [])];
+    const lower = values.reduce((a, b) => Math.min(a, b));
+    const upper = values.reduce((a, b) => Math.max(a, b));
+    const divisor = Math.max(1.14, 10 ** ((Math.log10(upper) - Math.log10(lower)) * 0.09));
     const chart = axes({
-      width: chartWidth(plot), height: 354, xDomain: [0.93, 650], yDomain: [lower / divisor, upper * divisor],
+      width: chartWidth(plot), height: 354, xDomain: [Math.max(Number.MIN_VALUE, spacings[0] / 1.1), Math.min(Number.MAX_VALUE, spacings.at(-1) * 1.1)],
+      yDomain: [Math.max(Number.MIN_VALUE, lower / divisor), Math.min(Number.MAX_VALUE, upper * divisor)],
       log: true, xLabel: 'Electrode half-spacing AB/2 (m)', yLabel: 'Apparent resistivity (Ω·m)',
       label: 'Log-log VES sounding curve',
     });
     plot.replaceChildren(chart.svg);
     const tooltip = attachTooltip(plot);
-    const points = series => series.map((value, i) => [chart.x(spacings[i]), chart.y(value)]);
+    const points = (series, offsets = spacings) => series.map((value, i) => [chart.x(offsets[i]), chart.y(value)]);
     if (truth) pathLine(chart.svg, points(truth), 'truth');
-    if (predicted) pathLine(chart.svg, points(predicted), 'predicted');
+    if (predicted) pathLine(chart.svg, points(line, lineSpacings), 'predicted');
     const samples = fitting ? observed : predicted;
     points(samples).forEach(([x, y], i) => {
       const label = `AB/2 ${format(spacings[i])} m` +
@@ -248,7 +303,7 @@ export function mountVes(panel) {
   }
 
   function renderColumn() {
-    const showTruth = fitting && reveal.checked;
+    const showTruth = fitting && preset && reveal.checked;
     const width = chartWidth(column);
     const svg = svgView(width, 220, showTruth ? 'Trial and true geological columns' : 'Geological column');
     const maxDepth = Math.max(totalDepth(model), showTruth ? totalDepth(preset.model) : 0) * 1.32;
@@ -298,6 +353,7 @@ export function mountVes(panel) {
   }
 
   function renderHistory() {
+    fitDownloads.hidden = !history.length;
     if (!history.length) {
       histories.innerHTML = `<div class="empty-chart">
         <svg class="icon" aria-hidden="true"><use href="#fit"/></svg>
@@ -338,8 +394,54 @@ export function mountVes(panel) {
     render();
   }
 
+  // Edit a draft separately from the plotted observations. Never fit a
+  // previous target while a new survey is waiting for validation.
+  function closeEditor() {
+    fieldEditor.hidden = true;
+    get('field-error').textContent = '';
+    get('edit-field').hidden = Boolean(preset);
+    presetSelect.value = preset ? vesPresets.indexOf(preset) : 'custom';
+  }
+
+  function editField() {
+    if (worker) {
+      stop();
+      history = [];
+      renderHistory();
+    }
+    fieldEditor.hidden = false;
+    get('edit-field').hidden = true;
+    run.disabled = true;
+    get('ves-csv').disabled = true;
+    message('Apply the data to replace the plotted sounding.');
+    input.focus();
+  }
+
+  get('edit-field').addEventListener('click', editField);
+  get('close-field').addEventListener('click', () => {
+    closeEditor();
+    message('');
+    renderCurve();
+  });
+  get('apply-field').addEventListener('click', () => {
+    try {
+      data = parseFieldData(input.value);
+    } catch (error) {
+      get('field-error').textContent = error.message;
+      return;
+    }
+    preset = null;
+    reveal.checked = false;
+    closeEditor();
+    history = [];
+    message(`Loaded ${data.spacings.length} readings. ${manualMessage}`);
+    render();
+  });
+
   presetSelect.addEventListener('change', () => {
+    if (presetSelect.value === 'custom') return editField();
     preset = vesPresets[Number(presetSelect.value)];
+    closeEditor();
     data = sounding(preset);
     reveal.checked = false;
     reset(preset.model.resistivities.length);
@@ -397,5 +499,18 @@ export function mountVes(panel) {
   responsivePlot(column, renderColumn);
   responsivePlot(histories, renderHistory);
   renderControls();
-  render();
+  if (params.get('mode') === 'forward') setMode(false);
+  else render();
+
+  if (params.get('target') === 'field' && !fitting) {
+    message('This link includes the layer model only. To fit measurements, choose Inversion Sandbox and select Custom Field Data.');
+  }
+
+  return () => ({
+    rho: model.resistivities.join(','),
+    h: model.thicknesses.join(','),
+    mode: fitting && preset ? 'fit' : 'forward',
+    target: preset ? vesPresets.indexOf(preset) : 'field',
+    truth: reveal.checked ? 1 : 0,
+  });
 }
