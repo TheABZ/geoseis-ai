@@ -2,26 +2,30 @@
 
 **[Open the live interactive workbench](https://theabz.github.io/geoseis-ai/)**
 
-GeoSeis AI pairs a browser workbench for electrical sounding and seismic travel-time modeling with a Python benchmark for acoustic wave propagation and receiver-trace anomaly screening. Both include synthetic models. The browser also accepts measured VES data. The workbench runs entirely in the browser, and the Python benchmark runs locally.
+GeoSeis AI pairs a browser workbench for electrical sounding and seismic travel-time modeling with a Python benchmark for acoustic wave propagation and receiver-trace anomaly screening. Both include synthetic models. The browser also accepts measured VES data and seismic first-arrival picks. The workbench runs entirely in the browser, and the Python benchmark runs locally.
 
 ## Interactive browser workbench
 
-The workbench uses native JavaScript ES modules, SVG plots, and a Web Worker. GitHub Pages serves `docs/` from `main`. It requires no backend, npm install, or build step. [Workbench source](docs/)
+The workbench uses native JavaScript ES modules, SVG plots, and a Web Worker. GitHub Pages serves `docs/` from `main`. It requires no backend, npm install, or build step. [Workbench source](docs/) · [Ranked improvements and sources](IMPROVEMENTS.md)
 
 ### 1D Vertical Electrical Sounding (VES) Forward & Inversion Lab
 
 Choose a synthetic sounding or paste field data, then adjust the resistivity and thickness of a trial model with two to four horizontal layers. The bottom layer is an infinite half-space. The log–log plot compares predicted apparent resistivity with the observations as a function of current-electrode half-spacing $AB/2$. Synthetic observations use seeded Gaussian noise with a standard deviation of 2.5% of the modeled response. **Reveal True Model** shows the model and noiseless curve used to generate the observations. [Synthetic sounding presets](docs/js/ves/presets.mjs)
 
-For field measurements, choose **Inversion Sandbox → Sounding source → Custom Field Data**. Replace the example with two columns separated by commas or tabs, one pair per line. Enter $AB/2$ in metres and apparent resistivity in Ω·m, using positive finite values and at least two distinct spacings. Choose **Apply data** to keep the current trial layers and update the plot. Adjust the layers manually or run auto-inversion. Each reading contributes equally to the fit, including repeated spacings. The true model overlay is available only for synthetic data.
+For field measurements, choose **Inversion Sandbox → Sounding source → Custom Field Data**. Replace the example with comma- or tab-separated readings, one per line. Enter $AB/2$ in metres and apparent resistivity in Ω·m, using positive finite values and at least two distinct spacings. Choose **Apply data** to keep the current trial layers and update the plot. Adjust the layers manually or run auto-inversion. Repeated spacings are retained. The true model overlay is available only for synthetic data.
 
 The forward model uses the Pekeris–Koefoed resistivity-transform recursion and a 19-point Schlumberger linear filter in the small potential-electrode spacing limit, $MN/AB \to 0$. The depth-scaled geological column shows the trial layers, and the diagnostics report the curve type and Dar Zarrouk parameters. For layer thickness $h_i$ and resistivity $\rho_i$, longitudinal conductance is $S = \sum_i h_i/\rho_i$ in siemens and transverse resistance is $T = \sum_i h_i\rho_i$ in $\Omega\,\mathrm{m}^2$. Both sums include only finite layers. [Forward model](docs/js/ves/forward.mjs) · [Filter coefficients and references](docs/js/ves/schlumberger-filter.mjs)
 
-Manual fitting and automatic inversion use the same log-RMS misfit over the sampled spacings.
+Manual fitting and automatic inversion use the same log-RMS misfit. With two columns, each reading has equal weight.
 
 $$
 \mathrm{RMS}_{\log} = \sqrt{\frac{1}{N}\sum_{j=1}^{N}
 \left[\log_{10}\!\left(\frac{\rho_{a,j}^{\mathrm{pred}}}{\rho_{a,j}^{\mathrm{obs}}}\right)\right]^2}
 $$
+
+To weight a survey, add a third column of positive relative standard uncertainties in percent to every row. For example, `10,129,3` means 129 Ω·m at 10 m half-spacing with 3% uncertainty. Use `AB_half_m,observed_ohm_m,uncertainty_pct` if you include a header. The weighted log RMS is $\sqrt{\sum_j w_j r_j^2 / \sum_j w_j}$, with $w_j = 1/\sigma_j^2$ for each percentage $\sigma_j$. This approximates inverse-variance weighting in log space for small relative errors. **Signed residuals** plots the unweighted $r_j = \log_{10}(\rho_{a,j}^{\mathrm{pred}}/\rho_{a,j}^{\mathrm{obs}})$ and identifies the largest absolute error. Positive values indicate overprediction.
+
+Use **Hold** beside any resistivity or thickness to keep it fixed during inversion. Held values remain manually editable. Leave at least one parameter free. Resetting the model, changing layer count or selecting a synthetic preset clears the holds.
 
 Automatic inversion runs bounded Nelder–Mead in a Web Worker, starting from the chosen trial model. The convergence plot tracks the best misfit at each iteration. Different layer models can fit the same sounding, even at low misfit. The approximate filter is tested against two-layer image-source solutions. The pointwise relative tolerances are 0.01% for the resistive half-space fixture and 0.05% for the conductive half-space test. Accuracy can vary with layer contrast and spacing. [Inversion code](docs/js/ves/inversion.mjs) · [Reference fixture](tests/web/fixtures/ves-two-layer.json)
 
@@ -29,13 +33,17 @@ Automatic inversion runs bounded Nelder–Mead in a Web Worker, starting from th
 
 Adjust the upper and lower P-wave velocities, interface depth, and receiver spread for two horizontal layers with a surface source and receivers. Select a receiver in either the ray cross-section or the travel-time plot to see the corresponding paths and arrivals. The plot shows direct, reflected, and critically refracted head waves where they exist, along with the first-arrival envelope. The default preset uses 1,800 m/s above 2,500 m/s, a 550 m interface depth, and a 3,200 m receiver spread. [Ray tracer](docs/js/seismic/rays.mjs) · [Velocity presets](docs/js/seismic/presets.mjs)
 
+Choose **Geophones** to distribute 6, 12, 24, 36 or 48 receivers evenly from one spacing out to the maximum offset. The default is 24. The coverage count includes only receivers strictly beyond crossover.
+
+Open **Compare first-arrival picks** below the time–distance plot. Paste nonnegative offset (m) and picked time (ms) pairs separated by commas or tabs, optionally headed `offset_m,first_arrival_ms`. Choose **Apply picks**. The plot marks the observations with rings and extends to include picks outside the synthetic spread. The RMS compares predictions at the measured offsets with the picked times. Adjust velocities and depth manually to compare models. **Export comparison CSV** saves the picks, predictions and residuals (predicted minus picked) in milliseconds. [Survey calculations](docs/js/seismic/survey.mjs)
+
 A head wave exists when the lower layer is faster. Its branch begins at the critical distance $x_{\mathrm{crit}}$. The crossover distance $x_{\mathrm{cross}}$ is where the head-wave and direct travel times are equal. Beyond that offset, the head wave is the first arrival. The intercept time is the zero-offset extrapolation of the head-wave line. These calculations describe ray geometry and travel times for a flat interface. The separate Python benchmark computes pressure waveforms.
 
 ### Export figures, data and model links
 
 - **PNG** downloads a 2,400-pixel-wide figure. **SVG** downloads an editable vector figure. Both use a white background with embedded styling. The convergence plot becomes available after inversion.
-- **Export CSV** writes a model comment starting with `#`, followed by the column names and one row per measurement or geophone. The VES residual is $\log_{10}(\rho_\mathrm{pred}/\rho_\mathrm{obs})$. Forward-only exports leave observations and residuals blank. Seismic travel times are in milliseconds, with empty cells for absent head waves.
-- **Copy Model Link** captures the selected lab and current model. Field measurements remain in the tab and are lost on reload. Links to field fits open in Forward Modeling with the fitted layers. Save your measurements separately.
+- **Export CSV** writes a model comment starting with `#`, followed by the column names and one row per measurement or geophone. The VES residual is $\log_{10}(\rho_\mathrm{pred}/\rho_\mathrm{obs})$. Weighted VES exports include `uncertainty_pct`. Forward-only exports leave observations and residuals blank. Seismic travel times are in milliseconds, with empty cells for absent head waves.
+- **Copy Model Link** captures the selected lab and current model, including VES holds or the seismic receiver count and selection. Field measurements remain in the tab and are lost on reload. Links to VES field fits open in Forward Modeling with the fitted layers. Save your measurements separately.
 
 ### Run the workbench locally
 
@@ -88,7 +96,7 @@ python -m pytest -q
 node --test tests/web/*.test.mjs
 ```
 
-The Python tests cover CFL rejection, repeatability, wavefield symmetry, the response to the inclusion, and screening of identical gathers. The JavaScript tests cover seismic arrivals and their distance thresholds, VES response limits, curve types, Dar Zarrouk parameters, filter accuracy on the reference fixture, reduction of inversion misfit, field input validation, and CSV formatting. [Python tests](tests/test_model.py) · [JavaScript tests](tests/web/) · [CI workflows](.github/workflows/)
+The Python tests cover CFL rejection, repeatability, wavefield symmetry, the response to the inclusion, and screening of identical gathers. The JavaScript tests cover seismic arrivals and their distance thresholds, VES response limits, curve types, Dar Zarrouk parameters, filter accuracy on the reference fixture, reduction of inversion misfit, weighted and constrained fits, signed residuals, receiver coverage, seismic picks, field input validation and CSV formatting. [Python tests](tests/test_model.py) · [JavaScript tests](tests/web/) · [CI workflows](.github/workflows/)
 
 ## Author
 

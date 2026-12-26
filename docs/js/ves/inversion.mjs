@@ -2,25 +2,35 @@ import { forward, validateModel } from './forward.mjs';
 
 export const MODEL_BOUNDS = { resistivity: [1, 10000], thickness: [0.2, 500] };
 
-export function logRms(predicted, observed) {
+export const logResidual = (predicted, observed) => Math.log10(predicted) - Math.log10(observed);
+
+export function logRms(predicted, observed, uncertainty) {
   if (!observed.length || predicted.length !== observed.length) {
     throw new RangeError('Provide matched, nonempty resistivity arrays.');
   }
-  let squared = 0;
+  if (uncertainty !== undefined && (uncertainty.length !== observed.length ||
+      !uncertainty.every(sigma => Number.isFinite(sigma) && sigma > 0))) {
+    throw new RangeError('Provide a positive finite uncertainty (%) for every reading.');
+  }
+  // Scaling by the smallest percentage keeps relative weights at or below one.
+  const minimum = uncertainty?.reduce((a, b) => Math.min(a, b));
+  let squared = 0, totalWeight = 0;
   for (let i = 0; i < observed.length; i += 1) {
     const value = predicted[i];
     if (![value, observed[i]].every(item => Number.isFinite(item) && item > 0)) {
       throw new RangeError('Resistivities must be positive and finite.');
     }
-    squared += (Math.log10(value) - Math.log10(observed[i])) ** 2;
+    const weight = uncertainty ? (minimum / uncertainty[i]) ** 2 : 1;
+    squared += weight * logResidual(value, observed[i]) ** 2;
+    totalWeight += weight;
   }
-  return Math.sqrt(squared / observed.length);
+  return Math.sqrt(squared / totalWeight);
 }
 
 /** Bounded Nelder–Mead over log10 resistivities and thicknesses. */
-export function invert({ model, spacings, observed, maxIterations = 320 }, report = () => {}) {
+export function invert({ model, spacings, observed, uncertainty, fixed, maxIterations = 320 }, report = () => {}) {
   validateModel(model);
-  logRms(observed, observed);
+  logRms(observed, observed, uncertainty);
   if (spacings.length !== observed.length ||
       !Array.from(spacings).every(value => value > 0 && Number.isFinite(value))) {
     throw new RangeError('Provide one positive finite spacing per observation.');
@@ -29,19 +39,27 @@ export function invert({ model, spacings, observed, maxIterations = 320 }, repor
     throw new RangeError('Use a positive integer iteration limit.');
   }
   const count = model.resistivities.length;
-  const initial = [...model.resistivities, ...model.thicknesses].map(Math.log10);
-  const bounds = initial.map((_, i) => {
+  // Fixed entries stay in physical units, outside the optimizer's simplex.
+  const values = [...model.resistivities, ...model.thicknesses];
+  if (fixed !== undefined && (fixed.length !== values.length || !fixed.every(v => typeof v === 'boolean'))) {
+    throw new RangeError('Provide one fixed flag per resistivity and thickness.');
+  }
+  const free = values.map((_, i) => i).filter(i => !fixed?.[i]);
+  if (!free.length) throw new RangeError('Release at least one parameter to run inversion.');
+  const initial = free.map(i => Math.log10(values[i]));
+  const bounds = free.map(i => {
     const interval = i < count ? MODEL_BOUNDS.resistivity : MODEL_BOUNDS.thickness;
     return interval.map(Math.log10);
   });
 
   function evaluate(point) {
     const x = point.map((value, i) => Math.min(bounds[i][1], Math.max(bounds[i][0], value)));
-    const physical = x.map(value => 10 ** value);
+    const physical = [...values];
+    free.forEach((index, i) => { physical[index] = 10 ** x[i]; });
     const candidate = { resistivities: physical.slice(0, count), thicknesses: physical.slice(count) };
     let rms = Infinity;
     try {
-      rms = logRms(forward(candidate, spacings), observed);
+      rms = logRms(forward(candidate, spacings), observed, uncertainty);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
     }

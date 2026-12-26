@@ -1,10 +1,10 @@
 import { chartDownloads, downloadCsv, attachTooltip, axes, chartWidth, format, legend, marker, pathLine, rangeControl, responsivePlot, SVG } from '../plot.mjs';
 import { seismicPresets } from './presets.mjs';
-import { seismicCsv } from '../csv.mjs';
+import { comparePicks, parsePicks, pickExample, receiverCounts, receiverLayout } from './survey.mjs';
+import { pickCsv, seismicCsv } from '../csv.mjs';
 import { solveRays } from './rays.mjs';
 
 const branches = [['direct', 'Direct'], ['reflected', 'Reflected'], ['head', 'Head wave']];
-const SIZE = 24;
 const milliseconds = t => t * 1000;
 const display = (value, unit) => Number.isFinite(value) ? format(value) + ' ' + unit : '—';
 
@@ -22,10 +22,15 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
         <section class="panel" data-segment="01" data-subject="Velocity model">
           <details class="segment-guide" open>
             <summary data-step="1"><h2>Velocity model &amp; geophone spread</h2></summary>
-            <p>Set P-wave speeds v₁ and v₂ (m/s) above and below the interface at depth h (m). Snell’s law permits a critically refracted head wave only when <strong>v₂ &gt; v₁</strong>. The maximum offset sets the distance to the last of 24 geophones.</p>
+            <p>Set P-wave speeds v₁ and v₂ (m/s) above and below the interface at depth h (m). Snell’s law permits a critically refracted head wave only when <strong>v₂ &gt; v₁</strong>. The maximum offset sets the distance to the last geophone. The first geophone is one spacing from the source.</p>
           </details>
           <label class="field-label">Geological preset<select class="select" id="seismic-preset"></select></label>
           <div id="seismic-inputs" class="layer-editor"></div>
+          <div class="toolbar spread-tools">
+            <label class="field-label receiver-choice">Geophones<select class="select" id="receiver-count"></select></label>
+            <span class="interval" id="receiver-spacing"></span>
+          </div>
+          <p id="receiver-coverage" class="survey-hint"></p>
         </section>
         <section class="panel seismic-diagnostics" data-segment="04" data-subject="Kinematics">
           <details class="segment-guide" open>
@@ -73,6 +78,19 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
             <button class="button csv" type="button" id="seismic-csv">Export CSV</button>
           </div>
           <div class="chart-host" id="travel-plot"></div>
+          <details class="survey-drawer" id="pick-editor">
+            <summary>Compare first-arrival picks <span id="pick-summary" role="status"></span></summary>
+            <label for="pick-input" class="field-label">Source offset (m) and picked time (ms)</label>
+            <p class="survey-hint" id="pick-help">Replace the example with comma- or tab-separated readings, one pair per line. Picks stay in this tab and are excluded from model links.</p>
+            <textarea id="pick-input" rows="5" spellcheck="false" aria-describedby="pick-help pick-error"></textarea>
+            <p id="pick-error" role="alert" class="status" data-error="true"></p>
+            <div class="toolbar">
+              <button id="apply-picks" class="button" type="button">Apply picks</button>
+              <button id="clear-picks" class="button" type="button" hidden>Clear picks</button>
+              <button id="pick-csv" class="button csv" type="button" hidden>Export comparison CSV</button>
+            </div>
+          </details>
+          <p class="survey-hint" id="pick-note" hidden></p>
         </section>
       </div>
     </div>`;
@@ -90,27 +108,67 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
   if (fields.every(([key, , [min, max]]) => linked[key] >= min && linked[key] <= max)) {
     Object.assign(model, linked);
   }
-  let solver = solveRays(model);
+  let solver;
+  const count = get('receiver-count');
+  count.replaceChildren(...receiverCounts.map(n => new Option(n, n)));
+  const linkedCount = Number(params.get('count'));
+  const initialCount = receiverCounts.includes(linkedCount) ? linkedCount : 24;
+  count.value = initialCount;
+  let layout;
+  let picks = [];
+  let comparison = null;
   const receiver = Number(params.get('receiver'));
-  let selected = Number.isInteger(receiver) && receiver >= 1 && receiver <= SIZE ? receiver - 1 : 19;
+  let selected = Number.isInteger(receiver) && receiver >= 1 && receiver <= initialCount
+    ? receiver - 1 : Math.min(19, initialCount - 1);
   let hovered = null;
   let renderSectionSelection;
   let renderTravelSelection;
-  const offset = i => model.spread * (i + 1) / SIZE;
-  const offsets = () => Array.from({ length: SIZE }, (_, i) => offset(i));
   const modelCaption = () => [
     `v₁ = ${format(model.v1)} m/s  ·  v₂ = ${format(model.v2)} m/s`,
     `Depth ${format(model.h)} m  ·  ${get('receiver-label').textContent}`,
   ];
   chartDownloads(section, 'Subsurface ray paths', get('section-legend'), modelCaption);
-  chartDownloads(travel, 'Time–distance curve', get('travel-legend'), modelCaption);
+  chartDownloads(travel, 'Time–distance curve', get('travel-legend'), () => [
+    ...modelCaption(), ...(comparison ? [get('pick-summary').textContent] : []),
+  ]);
   get('seismic-csv').addEventListener('click', () => {
-    downloadCsv('seismic-arrivals.csv', seismicCsv(model, offsets()));
+    downloadCsv('seismic-arrivals.csv', seismicCsv(model, layout.offsets));
+  });
+
+  get('pick-input').value = pickExample;
+  get('pick-input').addEventListener('input', () => {
+    get('pick-error').textContent = '';
+    get('pick-csv').disabled = true;
+  });
+  get('apply-picks').addEventListener('click', () => {
+    try {
+      picks = parsePicks(get('pick-input').value);
+    } catch (error) {
+      get('pick-error').textContent = error.message;
+      return;
+    }
+    get('pick-error').textContent = '';
+    get('pick-csv').disabled = false;
+    refresh();
+  });
+  get('clear-picks').addEventListener('click', () => {
+    picks = [];
+    get('pick-input').value = '';
+    get('pick-error').textContent = '';
+    refresh();
+  });
+  get('pick-csv').addEventListener('click', () => {
+    downloadCsv('seismic-picks.csv', pickCsv(model, comparison));
+  });
+  count.addEventListener('change', () => {
+    const fraction = (selected + 1) / layout.offsets.length;
+    selected = Math.max(0, Math.round(fraction * Number(count.value)) - 1);
+    refresh();
   });
 
   function updateSelection() {
     const index = hovered ?? selected;
-    const x = offset(index);
+    const x = layout.offsets[index];
     const arrivals = solver.at(x);
     select.value = String(index);
     get('receiver-label').textContent = select.selectedOptions[0].text;
@@ -185,7 +243,7 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
     marker(svg, x(0), y(0), 'source', 'Source at zero offset', 5);
     section.replaceChildren(svg);
     const tooltip = attachTooltip(section);
-    const dots = offsets().map((value, i) => {
+    const dots = layout.offsets.map((value, i) => {
       const label = `Receiver ${i + 1} · ${format(value)} m`;
       const dot = marker(receivers, x(value), y(0), 'receiver', label, chartWidth(section) < 440 ? 4 : 5);
       decorateReceiver(dot, i, tooltip, label);
@@ -203,22 +261,25 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
 
   function renderTravel() {
     const { critical } = solver;
+    // Pick locations need not coincide with synthetic receivers.
+    const extent = Math.max(model.spread, picks.at(-1)?.offset ?? 0);
     const dotsOnBranches = [critical?.distance, critical?.crossover]
-      .filter(value => Number.isFinite(value) && value <= model.spread);
-    const samples = [...Array.from({ length: 121 }, (_, i) => i * model.spread / 120), ...dotsOnBranches].sort((a, b) => a - b);
-    const largestTime = solver.at(model.spread).reflected.time;
+      .filter(value => Number.isFinite(value) && value <= extent);
+    const samples = [...Array.from({ length: 121 }, (_, i) => i * extent / 120), ...dotsOnBranches].sort((a, b) => a - b);
+    const largestTime = picks.reduce((max, pick) => Math.max(max, pick.observed),
+      milliseconds(solver.at(extent).reflected.time));
     const chart = axes({
-      width: chartWidth(travel), height: 330, xDomain: [0, model.spread],
-      yDomain: [0, milliseconds(largestTime) * 1.08], xLabel: 'Source–receiver offset (m)',
+      width: chartWidth(travel), height: 330, xDomain: [0, extent],
+      yDomain: [0, largestTime * 1.08], xLabel: 'Source–receiver offset (m)',
       yLabel: 'Travel time (ms)', label: 'Time–distance arrivals and first-arrival envelope',
     });
     const { svg, x, y, top, bottom } = chart;
     const sampled = samples.map(offset => [offset, solver.at(offset)]);
     const timeY = seconds => y(milliseconds(seconds));
-    const available = critical && critical.distance <= model.spread ? branches : branches.slice(0, 2);
+    const available = critical && critical.distance <= extent ? branches : branches.slice(0, 2);
     const travelItems = [...available, ['first', 'First arrival']];
     if (critical) {
-      const visible = Math.min(critical.distance, model.spread);
+      const visible = Math.min(critical.distance, extent);
       pathLine(svg, [[x(0), timeY(critical.interceptTime)], [x(visible), timeY(critical.interceptTime + visible / model.v2)]], 'intercept');
       marker(svg, x(0), timeY(critical.interceptTime), 'arrival intercept',
         'Intercept time ' + display(milliseconds(critical.interceptTime), 'ms'));
@@ -226,7 +287,7 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
         [critical.distance, 'critical-guide', 'Critical distance'],
         [critical.crossover, 'crossover-guide', 'Crossover distance'],
       ]) {
-        if (value > model.spread) continue;
+        if (value > extent) continue;
         const line = pathLine(svg, [[x(value), top], [x(value), bottom]], kind);
         line.append(SVG('title', {}, label + ' ' + display(value, 'm')));
         travelItems.push([kind, label]);
@@ -239,10 +300,17 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
     const arrivals = SVG('g', { 'pointer-events': 'none' });
     const receivers = SVG('g');
     svg.append(arrivals, receivers);
+    if (comparison) {
+      travelItems.push(['pick', 'Measured pick']);
+      for (const { offset, observed, residual } of comparison.rows) {
+        const label = `${format(offset)} m · Pick ${format(observed)} ms · Predicted − picked ${format(residual)} ms`;
+        marker(svg, x(offset), y(observed), 'pick', label, 6);
+      }
+    }
     travel.replaceChildren(svg);
     legend(get('travel-legend'), travelItems);
     const tooltip = attachTooltip(travel);
-    const dots = offsets().map((value, i) => {
+    const dots = layout.offsets.map((value, i) => {
       const times = solver.at(value);
       const label = [`Receiver ${i + 1} · ${format(value)} m`,
         ...branches.filter(([key]) => times[key]).map(([key, name]) =>
@@ -266,6 +334,17 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
     hovered = null;
     solver = solveRays(model);
     const { critical } = solver;
+    layout = receiverLayout(model.spread, Number(count.value), critical);
+    get('receiver-spacing').textContent = format(layout.spacing) + ' m spacing';
+    get('receiver-coverage').textContent = critical
+      ? `${layout.beyond} of ${count.value} geophones lie beyond crossover and record the head wave first.`
+      : 'No head-wave coverage at these velocities.';
+    comparison = comparePicks(solver, picks);
+    get('pick-summary').textContent = comparison ? `${picks.length} ${picks.length === 1 ? 'pick' : 'picks'} · RMS ${format(comparison.rms)} ms` : '';
+    get('clear-picks').hidden = get('pick-csv').hidden = !comparison;
+    get('pick-note').hidden = !comparison;
+    get('pick-note').textContent = 'Residual = predicted − picked time.' +
+      (picks.at(-1)?.offset > model.spread ? ' The offset axis extends beyond the receiver spread to include all picks.' : '');
     legend(get('section-legend'), critical && critical.distance <= model.spread ? branches : branches.slice(0, 2));
     get('critical-angle').textContent = display(critical?.angle * 180 / Math.PI, '°');
     get('critical-distance').textContent = display(critical?.distance, 'm');
@@ -274,7 +353,7 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
     notice.textContent = !critical ? 'No critically refracted head wave for v₂ ≤ v₁.' :
       critical.crossover > model.spread ? 'Crossover lies outside the receiver spread. The direct wave arrives first at every geophone.' : '';
     notice.hidden = !notice.textContent;
-    select.replaceChildren(...offsets().map((value, i) => new Option(`R${i + 1} · ${format(value)} m`, i)));
+    select.replaceChildren(...layout.offsets.map((value, i) => new Option(`R${i + 1} · ${format(value)} m`, i)));
     renderSection();
     renderTravel();
   }
@@ -310,6 +389,6 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
 
   return () => ({
     preset: preset.value, v1: model.v1, v2: model.v2, h: model.h,
-    spread: model.spread, receiver: selected + 1,
+    spread: model.spread, count: count.value, receiver: selected + 1,
   });
 }

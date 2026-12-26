@@ -63,20 +63,23 @@ export const fieldExample = `AB/2 (m), Apparent Resistivity (Ohm-m)
 
 export function parseFieldData(text) {
   const pairs = [];
-  let header = true;
+  let columns;
   for (const [index, line] of text.split(/\r\n?|\n/).entries()) {
     if (!line.trim() || line.trimStart().startsWith('#')) continue;
     const fields = line.split(/[,\t]/).map(value => value.trim());
-    if (header && fields.length === 2 && /^ab\s*\/\s*2|^ab_half_m/i.test(fields[0]) &&
+    if (!columns && [2, 3].includes(fields.length) && /^ab\s*\/\s*2|^ab_half_m/i.test(fields[0]) &&
         /^(apparent|rho|ρ|observed)/i.test(fields[1])) {
-      header = false;
+      if (fields.length === 3 && !/^(uncertainty|error|sigma|σ)/i.test(fields[2])) {
+        throw new RangeError('Label the third column uncertainty_pct or omit it.');
+      }
+      columns = fields.length;
       continue;
     }
-    header = false;
+    columns ??= fields.length;
     const values = fields.map(Number);
-    if (fields.length !== 2 || !fields.every(value => /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) ||
+    if (![2, 3].includes(columns) || fields.length !== columns || !fields.every(value => /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) ||
         !values.every(value => Number.isFinite(value) && value > 0)) {
-      throw new RangeError(`Line ${index + 1}: enter two positive finite numbers separated by a comma or tab.`);
+      throw new RangeError(`Line ${index + 1}: enter positive finite AB/2 and resistivity values, with uncertainty (%) on every row or none.`);
     }
     pairs.push(values);
   }
@@ -85,5 +88,7 @@ export function parseFieldData(text) {
   if (!pairs.length || pairs[0][0] === pairs.at(-1)[0]) {
     throw new RangeError('Enter measurements at two or more distinct AB/2 spacings.');
   }
-  return { spacings: pairs.map(pair => pair[0]), observed: pairs.map(pair => pair[1]) };
+  const data = { spacings: pairs.map(pair => pair[0]), observed: pairs.map(pair => pair[1]) };
+  if (columns === 3) data.uncertainty = pairs.map(pair => pair[2]);
+  return data;
 }
