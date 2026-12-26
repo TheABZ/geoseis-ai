@@ -71,16 +71,16 @@ function logTicks([min, max], count) {
     ? all.map(tick => ({ ...tick, major: true })) : all;
 }
 
-export function axes({ width = 880, height = 350, xDomain, yDomain, xLabel, yLabel, log = false, depthDown = false, label }) {
+export function axes({ width = 880, height = 350, xDomain, yDomain, xLabel, yLabel, log = false, logX = log, depthDown = false, label }) {
   const svg = svgView(width, height, label);
   const left = 72, right = width - 26, top = 20, bottom = height - 56;
-  const transform = log ? Math.log10 : value => value;
-  const scale = ([min, max], from, to) => value =>
+  const scale = ([min, max], from, to, transform) => value =>
     from + (to - from) * (transform(value) - transform(min)) / (transform(max) - transform(min));
-  const x = scale(xDomain, left, right);
-  const y = scale(yDomain, depthDown ? top : bottom, depthDown ? bottom : top);
+  const x = scale(xDomain, left, right, logX ? Math.log10 : Number);
+  const y = scale(yDomain, depthDown ? top : bottom, depthDown ? bottom : top, log ? Math.log10 : Number);
   function addTicks(domain, count, orientation, measure) {
-    const ticks = log ? logTicks(domain, count) : linearTicks(domain, count);
+    const logarithmic = orientation === 'x' ? logX : log;
+    const ticks = logarithmic ? logTicks(domain, count) : linearTicks(domain, count);
     for (const { value, major } of ticks) {
       const position = measure(value);
       const across = orientation === 'x';
@@ -92,7 +92,7 @@ export function axes({ width = 880, height = 350, xDomain, yDomain, xLabel, yLab
           x: across ? position : left - 10,
           y: across ? bottom + 20 : position + 4,
           'text-anchor': across ? 'middle' : 'end', class: 'tick-label',
-        }, log && (value >= 1e5 || value < 0.001) ? value.toExponential(0) : format(value)));
+        }, logarithmic && (value >= 1e5 || value < 0.001) ? value.toExponential(0) : format(value)));
       }
     }
   }
@@ -240,7 +240,7 @@ export function downloadCsv(filename, text) {
 
 // Map the interactive dark theme to inks with contrast on white paper.
 const inks = {
-  predicted: '#00786c', history: '#00786c', direct: '#00786c', observed: '#bc5205',
+  pick: '#ad2671', predicted: '#00786c', history: '#00786c', direct: '#00786c', observed: '#bc5205',
   reflected: '#2252aa', head: '#ba5100', truth: '#7d3bb3', first: '#657788',
   'critical-guide': '#7d3bb3', intercept: '#7d3bb3', 'crossover-guide': '#ba5100',
   'receiver-guide': '#596c7d', 'axis-line': '#566477', 'grid-line': '#bdcad6',
@@ -265,6 +265,9 @@ function printPlot(source) {
     } else if (node.matches('line, path') && series) {
       node.setAttribute('fill', 'none');
       node.setAttribute('stroke', inks[series]);
+    } else if (node.matches('circle.pick')) {
+      node.setAttribute('fill', 'none');
+      node.setAttribute('stroke', inks.pick);
     } else if (node.matches('circle')) {
       const accent = node.matches('.selected, .source') ? '#122a40' : '#657788';
       const color = node.matches('.observation')
@@ -297,8 +300,9 @@ function figure(host, title, key, caption) {
       y += 20;
     }
     const color = inks[name];
-    if (name === 'observed') {
-      svg.append(SVG('circle', { cx: x + 9, cy: y - 4, r: 4, fill: color }));
+    if (name === 'observed' || name === 'pick') {
+      svg.append(SVG('circle', { cx: x + 9, cy: y - 4, r: 4, fill: name === 'pick' ? 'none' : color,
+        stroke: color, 'stroke-width': name === 'pick' ? 2 : 0 }));
     } else {
       svg.append(SVG('line', { x1: x, x2: x + 19, y1: y - 4, y2: y - 4, stroke: color,
         'stroke-width': name === 'first' ? 5 : 2,

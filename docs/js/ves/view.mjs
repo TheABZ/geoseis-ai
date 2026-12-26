@@ -1,7 +1,7 @@
 import { chartDownloads, downloadCsv, attachTooltip, axes, chartWidth, format, legend, marker, pathLine, rangeControl, responsivePlot, SVG, svgView } from '../plot.mjs';
 import { darZarrouk } from './dar-zarrouk.mjs';
 import { curveType, forward } from './forward.mjs';
-import { logRms, MODEL_BOUNDS } from './inversion.mjs';
+import { logResidual, logRms, MODEL_BOUNDS } from './inversion.mjs';
 import { vesCsv } from '../csv.mjs';
 import { fieldExample, parseFieldData, sounding, vesPresets } from './presets.mjs';
 
@@ -53,7 +53,7 @@ export function mountVes(panel, params = new URLSearchParams()) {
           <label class="field-label inverse">Sounding source<select class="select" id="ves-preset"></select></label>
           <div class="inverse" id="field-editor" hidden>
             <label class="field-label" for="field-input">AB/2 (m) and apparent resistivity (Ω·m)</label>
-            <p class="hint" id="field-help">Paste one pair per line, separated by a comma or tab. Replace the example before fitting your survey.</p>
+            <p class="hint" id="field-help">Paste readings separated by commas or tabs, one row per spacing. For weighted fitting, add a third column with the relative standard uncertainty (%) of every reading.</p>
             <textarea id="field-input" rows="6" spellcheck="false" aria-describedby="field-help field-error"></textarea>
             <p id="field-error" role="alert" class="status" data-error="true"></p>
             <div class="toolbar">
@@ -65,7 +65,7 @@ export function mountVes(panel, params = new URLSearchParams()) {
           <button id="edit-field" class="button inverse" type="button" hidden>Edit field data</button>
           <dl class="metrics fit-metrics">
             <div><dt>Curve type <span>ρ₁…ρₙ</span></dt><dd id="ves-type" class="key"></dd><dd id="curve-meaning" class="hint"></dd></div>
-            <div class="inverse"><dt>Log RMS <span>ε</span></dt><dd id="ves-rms"></dd><dd class="hint">Lower means a closer fit</dd></div>
+            <div class="inverse"><dt><b id="rms-label">Log RMS</b> <span>ε</span></dt><dd id="ves-rms"></dd><dd class="hint">Lower means a closer fit</dd></div>
           </dl>
           <div class="action-row inverse" tabindex="-1" data-step="3">
             <button id="run-inversion" class="button primary" type="button"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4v16l13-8z"/></svg>Run auto-inversion</button>
@@ -82,6 +82,7 @@ export function mountVes(panel, params = new URLSearchParams()) {
             <label class="field-label layer-choice">Layers<select class="select" id="ves-layers"><option>2</option><option>3</option><option>4</option></select></label>
             <button class="button" id="reset-ves" type="button"><svg class="icon" aria-hidden="true"><use href="#reset"/></svg>Reset model</button>
           </div>
+          <p class="survey-hint inverse" id="hold-help">Check Hold to keep a value fixed during auto-inversion. You can still edit it manually.</p>
           <div id="layer-editor" class="layer-editor"></div>
           <div class="lithology">
             <h3>Typical resistivity ranges <span>Ω·m</span></h3>
@@ -113,6 +114,13 @@ export function mountVes(panel, params = new URLSearchParams()) {
             <summary><h2>Geological column<span class="inverse"> &amp; inversion misfit</span></h2></summary>
             <p>Depth increases downward, and the basal half-space stays open because the model assumes it extends indefinitely. For finite layers, Dar Zarrouk conductance <strong>S = Σ hᵢ/ρᵢ</strong> can indicate how well cover protects an aquifer, while resistance <strong>T = Σ hᵢρᵢ</strong> can approximate transmissivity with local calibration. <span class="inverse">The Web Worker fits the model, and the graph tracks the lowest log RMS at each iteration.</span></p>
           </details>
+          <details id="residuals" class="survey-drawer inverse" open>
+            <summary>Signed residuals <span id="residual-summary"></span></summary>
+            <div class="residual-body">
+              <p class="survey-hint">Positive values mean the model predicts too high. Each point shows log₁₀(predicted / observed) before weighting.</p>
+              <div class="chart-host" id="residual-plot"></div>
+            </div>
+          </details>
           <div class="visual-pair">
             <div><h3>Depth-scaled column</h3><div class="chart-host" id="ves-column"></div></div>
             <div class="inverse"><h3>Misfit convergence</h3><div class="chart-host" id="ves-history"></div></div>
@@ -141,6 +149,9 @@ export function mountVes(panel, params = new URLSearchParams()) {
   let preset = vesPresets[initialPreset] ?? vesPresets[0];
   let data = sounding(preset);
   let model = linkedModel(params) ?? startingModel(preset.model.resistivities.length);
+  const flags = params.get('fixed') ?? '';
+  let fixed = Array.from({ length: model.resistivities.length * 2 - 1 }, (_, i) =>
+    flags.length === model.resistivities.length * 2 - 1 && /^[01]+$/.test(flags) && flags[i] === '1');
   let history = [];
   let fitting = true;
   let worker;
@@ -155,6 +166,8 @@ export function mountVes(panel, params = new URLSearchParams()) {
 
   const curveDownloads = chartDownloads(plot, 'Apparent resistivity sounding', get('ves-legend'),
     () => [fitting ? get('data-origin').textContent : 'Forward model']);
+  const residualPlot = get('residual-plot');
+  chartDownloads(residualPlot, 'Signed VES residuals', null, () => ['log₁₀(predicted / observed), before weighting']);
   chartDownloads(column, 'Depth-scaled geological column');
   const fitDownloads = chartDownloads(histories, 'Inversion misfit');
   get('ves-csv').addEventListener('click', () => {
@@ -195,6 +208,27 @@ export function mountVes(panel, params = new URLSearchParams()) {
   get('forward-mode').addEventListener('click', () => setMode(false));
   get('inversion-mode').addEventListener('click', () => setMode(true));
 
+  function parameter(label, bounds, value, change, index) {
+    const row = rangeControl(label, bounds, value, change, { logarithmic: true, precision: 0.1 });
+    const hold = document.createElement('label');
+    hold.className = 'check inverse hold';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = fixed[index];
+    box.setAttribute('aria-label', 'Hold ' + label);
+    box.setAttribute('aria-describedby', 'hold-help');
+    box.addEventListener('change', () => {
+      stop();
+      history = [];
+      fixed[index] = box.checked;
+      message(manualMessage);
+      render();
+    });
+    hold.append(box, 'Hold');
+    row.querySelector('.field-label').append(hold);
+    return row;
+  }
+
   function renderControls() {
     const editor = get('layer-editor');
     editor.replaceChildren(...model.resistivities.map((rho, i) => {
@@ -218,14 +252,35 @@ export function mountVes(panel, params = new URLSearchParams()) {
         message(fitting ? manualMessage : '');
         render();
       };
-      layer.append(heading, rangeControl(`L${i + 1} Resistivity (Ω·m)`, MODEL_BOUNDS.resistivity,
-        rho, value => update('resistivities', value), { logarithmic: true, precision: 0.1 }));
+      layer.append(heading, parameter(`L${i + 1} Resistivity (Ω·m)`, MODEL_BOUNDS.resistivity,
+        rho, value => update('resistivities', value), i));
       if (i < model.thicknesses.length) {
-        layer.append(rangeControl(`L${i + 1} Thickness (m)`, MODEL_BOUNDS.thickness,
-          model.thicknesses[i], value => update('thicknesses', value), { logarithmic: true, precision: 0.1 }));
+        layer.append(parameter(`L${i + 1} Thickness (m)`, MODEL_BOUNDS.thickness,
+          model.thicknesses[i], value => update('thicknesses', value), model.resistivities.length + i));
       }
       return layer;
     }));
+  }
+
+  function renderResiduals(predicted, xDomain) {
+    const residuals = predicted.map((value, i) => logResidual(value, data.observed[i]));
+    const worst = residuals.reduce((k, r, i) => Math.abs(r) > Math.abs(residuals[k]) ? i : k, 0);
+    const peak = residuals[worst];
+    get('residual-summary').textContent = `Largest miss ${peak > 0 ? '+' : ''}${peak.toFixed(4)} at ${format(data.spacings[worst])} m`;
+    const limit = Math.max(0.01, Math.abs(peak) * 1.15);
+    const chart = axes({
+      width: chartWidth(residualPlot), height: 194, xDomain, logX: true, yDomain: [-limit, limit],
+      xLabel: 'Electrode half-spacing AB/2 (m)', yLabel: 'Log₁₀ residual', label: 'Signed VES residuals by spacing',
+    });
+    const zero = chart.y(0);
+    pathLine(chart.svg, [[chart.left, zero], [chart.right, zero]], 'axis-line');
+    residuals.forEach((value, i) => {
+      const x = chart.x(data.spacings[i]), y = chart.y(value);
+      const series = value < 0 ? 'reflected' : 'direct';
+      pathLine(chart.svg, [[x, zero], [x, y]], series);
+      marker(chart.svg, x, y, 'arrival ' + series, `AB/2 ${format(data.spacings[i])} m · ${value.toFixed(5)}`, 3.5);
+    });
+    residualPlot.replaceChildren(chart.svg);
   }
 
   function renderCurve() {
@@ -240,17 +295,20 @@ export function mountVes(panel, params = new URLSearchParams()) {
     get('spacing-count').textContent = spacings.length + ' readings';
     get('data-origin').textContent = preset ? '2.5% Gaussian noise' : 'Custom field data';
     reveal.parentElement.hidden = !preset;
+    get('rms-label').textContent = data.uncertainty ? 'Weighted log RMS' : 'Log RMS';
     let predicted, line;
     try {
       line = forward(model, lineSpacings);
       predicted = preset ? line : forward(model, spacings);
-      get('ves-rms').textContent = fitting ? logRms(predicted, observed).toFixed(4) : '—';
-      run.disabled = Boolean(worker) || !fieldEditor.hidden;
+      get('ves-rms').textContent = fitting ? logRms(predicted, observed, data.uncertainty).toFixed(4) : '—';
+      run.disabled = Boolean(worker) || !fieldEditor.hidden || fixed.every(Boolean);
+      if (fitting && fieldEditor.hidden && fixed.every(Boolean)) message('Release at least one parameter to run auto-inversion.');
     } catch (error) {
       get('ves-rms').textContent = '—';
       message(error.message, true);
       run.disabled = true;
     }
+    get('residuals').hidden = !predicted;
     get('ves-csv').disabled = !predicted || !fieldEditor.hidden;
     curveDownloads.hidden = !predicted && !fitting;
     if (curveDownloads.hidden) {
@@ -263,8 +321,10 @@ export function mountVes(panel, params = new URLSearchParams()) {
     const lower = values.reduce((a, b) => Math.min(a, b));
     const upper = values.reduce((a, b) => Math.max(a, b));
     const divisor = Math.max(1.14, 10 ** ((Math.log10(upper) - Math.log10(lower)) * 0.09));
+    const xDomain = [Math.max(Number.MIN_VALUE, spacings[0] / 1.1), Math.min(Number.MAX_VALUE, spacings.at(-1) * 1.1)];
+    if (predicted && fitting) renderResiduals(predicted, xDomain);
     const chart = axes({
-      width: chartWidth(plot), height: 354, xDomain: [Math.max(Number.MIN_VALUE, spacings[0] / 1.1), Math.min(Number.MAX_VALUE, spacings.at(-1) * 1.1)],
+      width: chartWidth(plot), height: 354, xDomain,
       yDomain: [Math.max(Number.MIN_VALUE, lower / divisor), Math.min(Number.MAX_VALUE, upper * divisor)],
       log: true, xLabel: 'Electrode half-spacing AB/2 (m)', yLabel: 'Apparent resistivity (Ω·m)',
       label: 'Log-log VES sounding curve',
@@ -278,6 +338,7 @@ export function mountVes(panel, params = new URLSearchParams()) {
     points(samples).forEach(([x, y], i) => {
       const label = `AB/2 ${format(spacings[i])} m` +
         (fitting ? `\nObserved ${format(observed[i])} Ω·m` : '') +
+        (fitting && data.uncertainty ? `\nUncertainty ${format(data.uncertainty[i])}%` : '') +
         (predicted ? `\nPredicted ${format(predicted[i])} Ω·m` : '');
       const dot = marker(chart.svg, x, y, 'observation', label);
       dot.setAttribute('tabindex', i === 0 ? '0' : '-1');
@@ -363,7 +424,7 @@ export function mountVes(panel, params = new URLSearchParams()) {
     }
     const chart = axes({
       width: chartWidth(histories), height: 220, xDomain: [0, Math.max(1, history.length - 1)],
-      yDomain: [0, Math.max(0.001, history[0] * 1.08)], xLabel: 'Iteration', yLabel: 'Log RMS',
+      yDomain: [0, Math.max(0.001, history[0] * 1.08)], xLabel: 'Iteration', yLabel: get('rms-label').textContent,
       label: 'Inversion misfit by iteration',
     });
     const points = history.map((value, i) => [chart.x(i), chart.y(value)]);
@@ -387,6 +448,7 @@ export function mountVes(panel, params = new URLSearchParams()) {
   function reset(count) {
     stop();
     model = startingModel(count);
+    fixed = Array(count * 2 - 1).fill(false);
     history = [];
     layerSelect.value = count;
     message(fitting ? manualMessage : '');
@@ -487,15 +549,16 @@ export function mountVes(panel, params = new URLSearchParams()) {
       history = result.result.history;
       renderControls();
       render();
-      message(`Fit ${result.result.converged ? 'converged' : 'reached the iteration limit'} after ${history.length - 1} iterations. Log RMS: ${result.result.rms.toFixed(4)}.`);
+      message(`Fit ${result.result.converged ? 'converged' : 'reached the iteration limit'} after ${history.length - 1} iterations. ${get('rms-label').textContent}: ${result.result.rms.toFixed(4)}.`);
     };
     worker.onerror = () => {
       stop();
       message('The inversion worker could not start. Serve the site over HTTP.', true);
     };
-    worker.postMessage({ ...data, model });
+    worker.postMessage({ ...data, model, fixed });
   });
   responsivePlot(plot, renderCurve);
+  responsivePlot(residualPlot, renderCurve);
   responsivePlot(column, renderColumn);
   responsivePlot(histories, renderHistory);
   renderControls();
@@ -511,6 +574,7 @@ export function mountVes(panel, params = new URLSearchParams()) {
     h: model.thicknesses.join(','),
     mode: fitting && preset ? 'fit' : 'forward',
     target: preset ? vesPresets.indexOf(preset) : 'field',
+    ...(fixed.some(Boolean) ? { fixed: fixed.map(Number).join('') } : {}),
     truth: reveal.checked ? 1 : 0,
   });
 }
