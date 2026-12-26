@@ -27,14 +27,14 @@ export const vesPresets = [
   },
 ];
 
-export function sounding(preset) {
+export function sounding(preset, array) {
   const spacings = Array.from({ length: 33 }, (_, i) => 10 ** (i * Math.log10(600) / 32));
   let state = preset.seed;
   function uniform() {
     state = (Math.imul(1664525, state) + 1013904223) >>> 0;
     return (state + 0.5) / 4294967296;
   }
-  const observed = forward(preset.model, spacings).map(value => {
+  const observed = forward(preset.model, spacings, array).map(value => {
     const gaussian = Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
     return value * (1 + 0.025 * gaussian);
   });
@@ -61,13 +61,15 @@ export const fieldExample = `AB/2 (m), Apparent Resistivity (Ohm-m)
 400, 360
 800, 520`;
 
-export function parseFieldData(text) {
+export function parseFieldData(text, array = 'schlumberger') {
   const pairs = [];
+  const spacing = array === 'wenner' ? 'a' : 'AB/2';
+  const heading = array === 'wenner' ? /^(?:a|wenner_a)(?:_m|\s*\(m\))?$/i : /^(?:ab\s*\/\s*2|ab_half_m)/i;
   let columns;
   for (const [index, line] of text.split(/\r\n?|\n/).entries()) {
     if (!line.trim() || line.trimStart().startsWith('#')) continue;
     const fields = line.split(/[,\t]/).map(value => value.trim());
-    if (!columns && [2, 3].includes(fields.length) && /^ab\s*\/\s*2|^ab_half_m/i.test(fields[0]) &&
+    if (!columns && [2, 3].includes(fields.length) && heading.test(fields[0]) &&
         /^(apparent|rho|ρ|observed)/i.test(fields[1])) {
       if (fields.length === 3 && !/^(uncertainty|error|sigma|σ)/i.test(fields[2])) {
         throw new RangeError('Label the third column uncertainty_pct or omit it.');
@@ -79,14 +81,14 @@ export function parseFieldData(text) {
     const values = fields.map(Number);
     if (![2, 3].includes(columns) || fields.length !== columns || !fields.every(value => /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) ||
         !values.every(value => Number.isFinite(value) && value > 0)) {
-      throw new RangeError(`Line ${index + 1}: enter positive finite AB/2 and resistivity values, with uncertainty (%) on every row or none.`);
+      throw new RangeError(`Line ${index + 1}: enter positive finite ${spacing} and resistivity values, with uncertainty (%) on every row or none.`);
     }
     pairs.push(values);
   }
   // Retain replicate observations and their weights in the least-squares fit.
   pairs.sort((a, b) => a[0] - b[0]);
   if (!pairs.length || pairs[0][0] === pairs.at(-1)[0]) {
-    throw new RangeError('Enter measurements at two or more distinct AB/2 spacings.');
+    throw new RangeError(`Enter measurements at two or more distinct ${spacing} spacings.`);
   }
   const data = { spacings: pairs.map(pair => pair[0]), observed: pairs.map(pair => pair[1]) };
   if (columns === 3) data.uncertainty = pairs.map(pair => pair[2]);

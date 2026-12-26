@@ -4,7 +4,15 @@ export const MODEL_BOUNDS = { resistivity: [1, 10000], thickness: [0.2, 500] };
 
 export const logResidual = (predicted, observed) => Math.log10(predicted) - Math.log10(observed);
 
+// In log10 units, this transition corresponds to a ratio of about 1.12.
+export const HUBER_DELTA = 0.05;
+
 export function logRms(predicted, observed, uncertainty) {
+  return fitScore(predicted, observed, uncertainty, 'squared');
+}
+
+export function fitScore(predicted, observed, uncertainty, loss = 'squared') {
+  if (!['squared', 'huber'].includes(loss)) throw new RangeError('Unknown loss.');
   if (!observed.length || predicted.length !== observed.length) {
     throw new RangeError('Provide matched, nonempty resistivity arrays.');
   }
@@ -21,16 +29,18 @@ export function logRms(predicted, observed, uncertainty) {
       throw new RangeError('Resistivities must be positive and finite.');
     }
     const weight = uncertainty ? (minimum / uncertainty[i]) ** 2 : 1;
-    squared += weight * logResidual(value, observed[i]) ** 2;
+    const residual = Math.abs(logResidual(value, observed[i]));
+    squared += weight * (loss === 'huber' && residual > HUBER_DELTA
+      ? HUBER_DELTA * (2 * residual - HUBER_DELTA) : residual ** 2);
     totalWeight += weight;
   }
   return Math.sqrt(squared / totalWeight);
 }
 
 /** Bounded Nelder–Mead over log10 resistivities and thicknesses. */
-export function invert({ model, spacings, observed, uncertainty, fixed, maxIterations = 320 }, report = () => {}) {
+export function invert({ model, spacings, observed, uncertainty, fixed, array, loss, maxIterations = 320 }, report = () => {}) {
   validateModel(model);
-  logRms(observed, observed, uncertainty);
+  fitScore(observed, observed, uncertainty, loss);
   if (spacings.length !== observed.length ||
       !Array.from(spacings).every(value => value > 0 && Number.isFinite(value))) {
     throw new RangeError('Provide one positive finite spacing per observation.');
@@ -57,27 +67,27 @@ export function invert({ model, spacings, observed, uncertainty, fixed, maxItera
     const physical = [...values];
     free.forEach((index, i) => { physical[index] = 10 ** x[i]; });
     const candidate = { resistivities: physical.slice(0, count), thicknesses: physical.slice(count) };
-    let rms = Infinity;
+    let score = Infinity;
     try {
-      rms = logRms(forward(candidate, spacings), observed, uncertainty);
+      score = fitScore(forward(candidate, spacings, array), observed, uncertainty, loss);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
     }
-    return { x, model: candidate, rms };
+    return { x, model: candidate, score };
   }
 
   const start = evaluate(initial);
-  if (!Number.isFinite(start.rms)) throw new RangeError('The starting model has an invalid response.');
+  if (!Number.isFinite(start.score)) throw new RangeError('The starting model has an invalid response.');
   const simplex = [start, ...start.x.map((value, i) => {
     const point = [...start.x];
     point[i] += value + 0.16 <= bounds[i][1] ? 0.16 : -0.16;
     return evaluate(point);
   })];
-  const history = [start.rms];
-  report(0, start.rms);
+  const history = [start.score];
+  report(0, start.score);
   let converged = false;
   for (let iteration = 1; iteration <= maxIterations; iteration += 1) {
-    simplex.sort((a, b) => a.rms - b.rms);
+    simplex.sort((a, b) => a.score - b.score);
     const best = simplex[0];
     const worst = simplex.at(-1);
     const secondWorst = simplex.at(-2);
@@ -85,15 +95,15 @@ export function invert({ model, spacings, observed, uncertainty, fixed, maxItera
       simplex.slice(0, -1).reduce((sum, vertex) => sum + vertex.x[i], 0) / best.x.length);
     const trial = scale => evaluate(centroid.map((value, i) => value + scale * (value - worst.x[i])));
     const reflected = trial(1);
-    if (reflected.rms < best.rms) {
+    if (reflected.score < best.score) {
       const expanded = trial(2);
-      simplex[simplex.length - 1] = expanded.rms < reflected.rms ? expanded : reflected;
-    } else if (reflected.rms < secondWorst.rms) {
+      simplex[simplex.length - 1] = expanded.score < reflected.score ? expanded : reflected;
+    } else if (reflected.score < secondWorst.score) {
       simplex[simplex.length - 1] = reflected;
     } else {
-      const outside = reflected.rms < worst.rms;
+      const outside = reflected.score < worst.score;
       const contracted = trial(outside ? 0.5 : -0.5);
-      if (contracted.rms < (outside ? reflected.rms : worst.rms)) {
+      if (contracted.score < (outside ? reflected.score : worst.score)) {
         simplex[simplex.length - 1] = contracted;
       } else {
         for (let i = 1; i < simplex.length; i += 1) {
@@ -101,15 +111,17 @@ export function invert({ model, spacings, observed, uncertainty, fixed, maxItera
         }
       }
     }
-    const rms = Math.min(...simplex.map(vertex => vertex.rms));
-    history.push(rms);
-    report(iteration, rms);
+    const score = Math.min(...simplex.map(vertex => vertex.score));
+    history.push(score);
+    report(iteration, score);
     const diameter = Math.max(...simplex.flatMap(vertex => vertex.x.map((value, i) => Math.abs(value - best.x[i]))));
     if (diameter < 1e-5) {
       converged = true;
       break;
     }
   }
-  simplex.sort((a, b) => a.rms - b.rms);
-  return { model: simplex[0].model, rms: simplex[0].rms, history, converged };
+  simplex.sort((a, b) => a.score - b.score);
+  const best = simplex[0];
+  const rms = logRms(forward(best.model, spacings, array), observed, uncertainty);
+  return { model: best.model, score: best.score, rms, history, converged };
 }

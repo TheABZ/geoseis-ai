@@ -23,15 +23,30 @@ function transform({ resistivities, thicknesses }, lambda) {
   return value;
 }
 
-/** Ideal Schlumberger geometry (MN/AB → 0). Lengths in m, resistivities in Ω·m. */
-export function forward(model, spacings) {
+// A Wenner-alpha quadrupole samples a potential difference between a and 2a.
+// Its response is 2a ∫[a,2a] rho_S(r)/r² dr, where rho_S is the ideal
+// Schlumberger field response. With t = 2(1 - a/r), integrate on [0,1]
+// using six-point Gauss–Legendre quadrature. Combine the filters once.
+const wennerFilter = [
+  [0.2386191860831969, 0.4679139345726910],
+  [0.6612093864662645, 0.3607615730481386],
+  [0.9324695142031521, 0.1713244923791704],
+].flatMap(([node, w]) => [-node, node].flatMap(u =>
+  schlumbergerFilter.map(({ abscissa, weight }) => ({
+    abscissa: abscissa * (3 - u) / 4, weight: weight * w / 2,
+  }))));
+
+/** Lengths in m (Schlumberger AB/2 or Wenner a), resistivities in Ω·m. */
+export function forward(model, spacings, array = 'schlumberger') {
   validateModel(model);
+  if (!['schlumberger', 'wenner'].includes(array)) throw new RangeError('Unknown electrode array.');
+  const filter = array === 'wenner' ? wennerFilter : schlumbergerFilter;
   return Array.from(spacings, a => {
-    if (!positive(a)) throw new RangeError('AB/2 spacings must be positive and finite.');
+    if (!positive(a)) throw new RangeError('Electrode spacings must be positive and finite.');
     if (model.resistivities.every(rho => rho === model.resistivities[0])) {
       return model.resistivities[0];
     }
-    const prediction = schlumbergerFilter.reduce((sum, { weight, abscissa }) =>
+    const prediction = filter.reduce((sum, { weight, abscissa }) =>
       sum + weight * transform(model, abscissa / a), 0);
     if (!positive(prediction)) {
       throw new RangeError('The digital filter had a nonpositive or nonfinite response. Reduce the model contrast.');

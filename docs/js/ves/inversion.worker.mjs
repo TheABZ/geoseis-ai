@@ -1,11 +1,11 @@
-import { invert } from './inversion.mjs';
+import { compareFits } from './analysis.mjs';
 
 self.onmessage = event => {
   try {
-    const result = invert(event.data, (iteration, rms) => {
-      self.postMessage({ type: 'progress', iteration, rms });
+    const fits = compareFits(event.data, (index, iteration, score) => {
+      self.postMessage({ type: 'progress', index, iteration, score });
     });
-    self.postMessage({ type: 'result', result });
+    self.postMessage({ type: 'result', fits });
   } catch (error) {
     self.postMessage({ type: 'error', message: error.message });
   }
