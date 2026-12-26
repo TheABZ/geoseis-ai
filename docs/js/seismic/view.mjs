@@ -1,6 +1,6 @@
 import { chartDownloads, downloadCsv, attachTooltip, axes, chartWidth, format, legend, marker, pathLine, rangeControl, responsivePlot, SVG } from '../plot.mjs';
 import { seismicPresets } from './presets.mjs';
-import { comparePicks, parsePicks, pickExample, receiverCounts, receiverLayout } from './survey.mjs';
+import { comparePicks, parsePicks, parseShots, pickExample, receiverCounts, receiverLayout } from './survey.mjs';
 import { pickCsv, seismicCsv } from '../csv.mjs';
 import { solveRays } from './rays.mjs';
 
@@ -12,7 +12,7 @@ const fields = [
   ['v1', 'Upper velocity v₁ (m/s)', [200, 6500], 10],
   ['v2', 'Lower velocity v₂ (m/s)', [200, 6500], 10],
   ['h', 'Interface depth (m)', [1, 1200], 1],
-  ['spread', 'Maximum offset (m)', [20, 10000], 10],
+  ['spread', 'Last geophone x (m)', [20, 10000], 10],
 ];
 
 export function mountSeismic(panel, params = new URLSearchParams()) {
@@ -22,13 +22,23 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
         <section class="panel" data-segment="01" data-subject="Velocity model">
           <details class="segment-guide" open>
             <summary data-step="1"><h2>Velocity model &amp; geophone spread</h2></summary>
-            <p>Set P-wave speeds v₁ and v₂ (m/s) above and below the interface at depth h (m). Snell’s law permits a critically refracted head wave only when <strong>v₂ &gt; v₁</strong>. The maximum offset sets the distance to the last geophone. The first geophone is one spacing from the source.</p>
+            <p>Set P-wave speeds v₁ and v₂ (m/s) above and below the interface at depth h (m). Snell’s law permits a critically refracted head wave only when <strong>v₂ &gt; v₁</strong>. Geophones stay fixed along the line from one spacing past x = 0 to the last geophone. Change the shot to view rays in either direction.</p>
           </details>
           <label class="field-label">Geological preset<select class="select" id="seismic-preset"></select></label>
           <div id="seismic-inputs" class="layer-editor"></div>
           <div class="toolbar spread-tools">
             <label class="field-label receiver-choice">Geophones<select class="select" id="receiver-count"></select></label>
             <span class="interval" id="receiver-spacing"></span>
+          </div>
+          <div class="shot-controls">
+            <label class="field-label" for="shot-list">Shot positions x (m)</label>
+            <div class="shot-entry">
+              <input id="shot-list" type="text" class="select" aria-describedby="shot-help shot-error">
+              <button class="button" id="apply-shots" type="button">Apply shots</button>
+            </div>
+            <p id="shot-help" class="survey-hint">Separate positions with commas, for example 0, 150, 300. The arrivals CSV includes all shots.</p>
+            <p id="shot-error" class="status" data-error="true" role="alert"></p>
+            <label class="field-label">Active shot<select class="select" id="active-shot"></select></label>
           </div>
           <p id="receiver-coverage" class="survey-hint"></p>
         </section>
@@ -45,6 +55,7 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
             <div><dt>Crossover distance <span>x<sub>cross</sub></span></dt><dd id="crossover-distance" class="key"></dd><dd class="hint">Direct and head times tie</dd></div>
           </dl>
           <h3 class="arrivals-title">Receiver arrivals <span id="receiver-label"></span></h3>
+          <p class="survey-hint" id="receiver-offset"></p>
           <dl class="metrics receiver-metrics">
             <div><dt>Direct <span>t<sub>d</sub></span></dt><dd id="direct-time"></dd><dd class="hint">Surface path</dd></div>
             <div><dt>Reflected <span>t<sub>r</sub></span></dt><dd id="reflected-time"></dd><dd class="hint">Interface return</dd></div>
@@ -61,7 +72,7 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
           </details>
           <div class="plot-tools">
             <div class="legend" id="section-legend"></div>
-            <label class="field-label receiver-choice">Receiver offset<select class="select" id="receiver-select"></select></label>
+            <label class="field-label receiver-choice">Receiver x<select class="select" id="receiver-select"></select></label>
           </div>
           <div class="chart-host" id="ray-section"></div>
           <div class="panel-note velocity-key">
@@ -71,7 +82,7 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
         <section class="panel visual-panel" data-segment="03" data-subject="Travel times">
           <details class="segment-guide" open>
             <summary><h2>Time–distance curve</h2></summary>
-            <p>The direct and head-wave slopes are 1/v₁ and 1/v₂ in seconds per metre, so flatter lines indicate faster travel. The highlighted first arrival switches to the head wave beyond x<sub>cross</sub>. Select a geophone on either plot to link its paths to the arrival markers below.</p>
+            <p>This plot folds both directions onto absolute distance from the active shot. The direct and head-wave slopes are 1/v₁ and 1/v₂ in seconds per metre, so flatter lines indicate faster travel. The highlighted first arrival switches to the head wave beyond x<sub>cross</sub>. Select a geophone on either plot to link its paths to the arrival markers below.</p>
           </details>
           <div class="plot-tools">
             <div class="legend" id="travel-legend"></div>
@@ -80,8 +91,8 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
           <div class="chart-host" id="travel-plot"></div>
           <details class="survey-drawer" id="pick-editor">
             <summary>Compare first-arrival picks <span id="pick-summary" role="status"></span></summary>
-            <label for="pick-input" class="field-label">Source offset (m) and picked time (ms)</label>
-            <p class="survey-hint" id="pick-help">Replace the example with comma- or tab-separated readings, one pair per line. Picks stay in this tab and are excluded from model links.</p>
+            <label for="pick-input" class="field-label">Offsets or survey coordinates (m) and picked times (ms)</label>
+            <p class="survey-hint" id="pick-help">For a shot at zero, enter offset and time pairs. For multiple shots, start with <code>shot_m,receiver_m,first_arrival_ms</code> and supply three values per line. Use commas or tabs. The plot follows the active shot. The comparison CSV includes all picks. Imported readings stay out of model links.</p>
             <textarea id="pick-input" rows="5" spellcheck="false" aria-describedby="pick-help pick-error"></textarea>
             <p id="pick-error" role="alert" class="status" data-error="true"></p>
             <div class="toolbar">
@@ -115,6 +126,17 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
   const initialCount = receiverCounts.includes(linkedCount) ? linkedCount : 24;
   count.value = initialCount;
   let layout;
+  const shotList = get('shot-list');
+  const shotSelect = get('active-shot');
+  let plannedShots = [0];
+  if (params.has('shots')) {
+    try { plannedShots = parseShots(params.get('shots')); } catch { /* Ignore malformed links. */ }
+  }
+  let shots = plannedShots;
+  const linkedShot = params.has('shot') ? Number(params.get('shot')) : NaN;
+  let shot = plannedShots.includes(linkedShot) ? linkedShot : plannedShots[0];
+  shotList.value = plannedShots.join(', ');
+  let surveyPicks = [];
   let picks = [];
   let comparison = null;
   const receiver = Number(params.get('receiver'));
@@ -126,13 +148,37 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
   const modelCaption = () => [
     `v₁ = ${format(model.v1)} m/s  ·  v₂ = ${format(model.v2)} m/s`,
     `Depth ${format(model.h)} m  ·  ${get('receiver-label').textContent}`,
+    `Shot x = ${format(shot)} m · Offset ${format(layout.offsets[hovered ?? selected])} m`,
   ];
   chartDownloads(section, 'Subsurface ray paths', get('section-legend'), modelCaption);
   chartDownloads(travel, 'Time–distance curve', get('travel-legend'), () => [
     ...modelCaption(), ...(comparison ? [get('pick-summary').textContent] : []),
   ]);
+  function updateShots() {
+    shots = [...new Set([...plannedShots, ...surveyPicks.map(pick => pick.shot ?? 0)])];
+    if (!shots.includes(shot)) shot = shots[0];
+    shotSelect.replaceChildren(...shots.map(x => new Option(`x = ${x} m`, x)));
+    shotSelect.value = String(shot);
+    refresh();
+  }
+  get('apply-shots').addEventListener('click', () => {
+    try {
+      plannedShots = parseShots(shotList.value);
+    } catch (error) {
+      get('shot-error').textContent = error.message;
+      return;
+    }
+    get('shot-error').textContent = '';
+    shotList.value = plannedShots.join(', ');
+    shot = plannedShots[0];
+    updateShots();
+  });
+  shotSelect.addEventListener('change', () => {
+    shot = Number(shotSelect.value);
+    refresh();
+  });
   get('seismic-csv').addEventListener('click', () => {
-    downloadCsv('seismic-arrivals.csv', seismicCsv(model, layout.offsets));
+    downloadCsv('seismic-arrivals.csv', seismicCsv(model, layout.positions, shots));
   });
 
   get('pick-input').value = pickExample;
@@ -142,23 +188,24 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
   });
   get('apply-picks').addEventListener('click', () => {
     try {
-      picks = parsePicks(get('pick-input').value);
+      surveyPicks = parsePicks(get('pick-input').value);
+      shot = surveyPicks[0].shot ?? 0;
     } catch (error) {
       get('pick-error').textContent = error.message;
       return;
     }
     get('pick-error').textContent = '';
     get('pick-csv').disabled = false;
-    refresh();
+    updateShots();
   });
   get('clear-picks').addEventListener('click', () => {
-    picks = [];
+    surveyPicks = [];
     get('pick-input').value = '';
     get('pick-error').textContent = '';
-    refresh();
+    updateShots();
   });
   get('pick-csv').addEventListener('click', () => {
-    downloadCsv('seismic-picks.csv', pickCsv(model, comparison));
+    downloadCsv('seismic-picks.csv', pickCsv(model, comparePicks(solver, surveyPicks)));
   });
   count.addEventListener('change', () => {
     const fraction = (selected + 1) / layout.offsets.length;
@@ -169,9 +216,10 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
   function updateSelection() {
     const index = hovered ?? selected;
     const x = layout.offsets[index];
-    const arrivals = solver.at(x);
+    const arrivals = solver.between(shot, layout.positions[index]);
     select.value = String(index);
     get('receiver-label').textContent = select.selectedOptions[0].text;
+    get('receiver-offset').textContent = `Shot x = ${format(shot)} m · Offset ${format(x)} m`;
     get('direct-time').textContent = display(milliseconds(arrivals.direct.time), 'ms');
     get('reflected-time').textContent = display(milliseconds(arrivals.reflected.time), 'ms');
     get('head-time').textContent = display(milliseconds(arrivals.head?.time), 'ms');
@@ -224,8 +272,8 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
 
   function renderSection() {
     const chart = axes({
-      width: chartWidth(section), height: 270, xDomain: [0, model.spread], yDomain: [0, model.h * 1.64],
-      xLabel: 'Source–receiver offset (m)', yLabel: 'Depth (m)', depthDown: true, label: 'Two-layer seismic ray paths',
+      width: chartWidth(section), height: 270, xDomain: [Math.min(0, shot), Math.max(model.spread, shot)], yDomain: [0, model.h * 1.64],
+      xLabel: 'Position along line (m)', yLabel: 'Depth (m)', depthDown: true, label: 'Two-layer seismic ray paths',
     });
     const { svg, x, y, left, right, top, bottom } = chart;
     const interfaceY = y(model.h);
@@ -239,11 +287,13 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
     get('lower-label').textContent = `Half-space · ${format(model.v2)} m/s`;
     const rays = SVG('g', { 'aria-hidden': 'true', 'pointer-events': 'none' });
     const receivers = SVG('g');
-    svg.append(rays, receivers);
-    marker(svg, x(0), y(0), 'source', 'Source at zero offset', 5);
+    svg.append(rays);
+    const source = marker(svg, x(shot), y(0), 'source', `Shot x = ${format(shot)} m`, 7);
+    source.setAttribute('pointer-events', 'none');
+    svg.append(receivers);
     section.replaceChildren(svg);
     const tooltip = attachTooltip(section);
-    const dots = layout.offsets.map((value, i) => {
+    const dots = layout.positions.map((value, i) => {
       const label = `Receiver ${i + 1} · ${format(value)} m`;
       const dot = marker(receivers, x(value), y(0), 'receiver', label, chartWidth(section) < 440 ? 4 : 5);
       decorateReceiver(dot, i, tooltip, label);
@@ -262,7 +312,7 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
   function renderTravel() {
     const { critical } = solver;
     // Pick locations need not coincide with synthetic receivers.
-    const extent = Math.max(model.spread, picks.at(-1)?.offset ?? 0);
+    const extent = Math.max(layout.maxOffset, picks.at(-1)?.offset ?? 0);
     const dotsOnBranches = [critical?.distance, critical?.crossover]
       .filter(value => Number.isFinite(value) && value <= extent);
     const samples = [...Array.from({ length: 121 }, (_, i) => i * extent / 120), ...dotsOnBranches].sort((a, b) => a - b);
@@ -312,7 +362,7 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
     const tooltip = attachTooltip(travel);
     const dots = layout.offsets.map((value, i) => {
       const times = solver.at(value);
-      const label = [`Receiver ${i + 1} · ${format(value)} m`,
+      const label = [`R${i + 1} · x ${format(layout.positions[i])} m · offset ${format(value)} m`,
         ...branches.filter(([key]) => times[key]).map(([key, name]) =>
           name + ' ' + display(milliseconds(times[key].time), 'ms'))].join('\n');
       const dot = marker(receivers, x(value), timeY(times.direct.time), 'receiver', label, 4);
@@ -334,26 +384,28 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
     hovered = null;
     solver = solveRays(model);
     const { critical } = solver;
-    layout = receiverLayout(model.spread, Number(count.value), critical);
+    layout = receiverLayout(model.spread, Number(count.value), critical, shot);
     get('receiver-spacing').textContent = format(layout.spacing) + ' m spacing';
     get('receiver-coverage').textContent = critical
       ? `${layout.beyond} of ${count.value} geophones lie beyond crossover and record the head wave first.`
       : 'No head-wave coverage at these velocities.';
+    picks = surveyPicks.filter(pick => (pick.shot ?? 0) === shot);
     comparison = comparePicks(solver, picks);
     get('pick-summary').textContent = comparison ? `${picks.length} ${picks.length === 1 ? 'pick' : 'picks'} · RMS ${format(comparison.rms)} ms` : '';
-    get('clear-picks').hidden = get('pick-csv').hidden = !comparison;
-    get('pick-note').hidden = !comparison;
-    get('pick-note').textContent = 'Residual = predicted − picked time.' +
-      (picks.at(-1)?.offset > model.spread ? ' The offset axis extends beyond the receiver spread to include all picks.' : '');
-    legend(get('section-legend'), critical && critical.distance <= model.spread ? branches : branches.slice(0, 2));
+    get('clear-picks').hidden = get('pick-csv').hidden = !surveyPicks.length;
+    get('pick-note').hidden = !surveyPicks.length;
+    get('pick-note').textContent = (comparison ? 'Residual = predicted − picked time.' :
+      'No picks for this shot. Select an imported shot to see its picks.') +
+      (picks.at(-1)?.offset > layout.maxOffset ? ' The offset axis extends beyond the receiver spread to include all picks.' : '');
+    legend(get('section-legend'), critical && critical.distance <= layout.maxOffset ? branches : branches.slice(0, 2));
     get('critical-angle').textContent = display(critical?.angle * 180 / Math.PI, '°');
     get('critical-distance').textContent = display(critical?.distance, 'm');
     get('intercept-time').textContent = display(milliseconds(critical?.interceptTime), 'ms');
     get('crossover-distance').textContent = display(critical?.crossover, 'm');
     notice.textContent = !critical ? 'No critically refracted head wave for v₂ ≤ v₁.' :
-      critical.crossover > model.spread ? 'Crossover lies outside the receiver spread. The direct wave arrives first at every geophone.' : '';
+      critical.crossover > layout.maxOffset ? 'Crossover lies outside the receiver spread. The direct wave arrives first at every geophone.' : '';
     notice.hidden = !notice.textContent;
-    select.replaceChildren(...layout.offsets.map((value, i) => new Option(`R${i + 1} · ${format(value)} m`, i)));
+    select.replaceChildren(...layout.positions.map((value, i) => new Option(`R${i + 1} · ${format(value)} m`, i)));
     renderSection();
     renderTravel();
   }
@@ -385,9 +437,10 @@ export function mountSeismic(panel, params = new URLSearchParams()) {
     renderTravel();
   });
   renderControls();
-  refresh();
+  updateShots();
 
   return () => ({
+    shots: plannedShots.join(','), shot: plannedShots.includes(shot) ? shot : plannedShots[0],
     preset: preset.value, v1: model.v1, v2: model.v2, h: model.h,
     spread: model.spread, count: count.value, receiver: selected + 1,
   });

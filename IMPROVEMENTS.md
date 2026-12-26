@@ -1,6 +1,6 @@
 # GeoSeis workbench improvements
 
-The first five address field interpretation with the existing Schlumberger and two-layer seismic solvers. They run locally in the browser and have numerical tests. The remaining five need additional physics, validation data or interpretation safeguards.
+All ten improvements run in the static workbench. Measurements stay in the browser.
 
 ## Implemented
 
@@ -11,18 +11,13 @@ The first five address field interpretation with the existing Schlumberger and t
 | 3 | Hold VES layer parameters fixed | Use a known thickness or resistivity to reduce the number of unknowns. The solver searches only the remaining parameters. |
 | 4 | Inspect signed VES residuals | Locate the largest mismatch and distinguish systematic overprediction from underprediction across spacings, even for a low overall RMS. |
 | 5 | Adjust the geophone layout | Change the receiver count for a given spread and check how many receivers lie beyond crossover before collecting data. |
+| 6 | Compare VES starting models | Run four bounded fits with the same held parameters and compare the layer values, scores and convergence histories. |
+| 7 | Plot VES parameter sensitivity | Inspect how a small fractional change in one layer parameter changes apparent resistivity at each spacing. |
+| 8 | Use Huber loss | Reduce the influence of isolated large residuals while retaining the original signed errors and log RMS. |
+| 9 | Model multiple seismic shots | Switch source positions on a fixed line, compare coordinate-based picks and export all shot–receiver pairs. The interface remains horizontal. |
+| 10 | Model Wenner α soundings | Use equal adjacent spacing for forward modeling, field fitting, inversion and sensitivity analysis. |
 
-See the [workbench instructions](README.md#interactive-browser-workbench) and [numerical checks](tests/web/survey.test.mjs).
-
-## Proposed next
-
-| Rank | Improvement | What to validate first |
-| --- | --- | --- |
-| 6 | Compare VES fits from several starting models | Show distinct models with similar misfit and verify that fixed values remain identical across runs. |
-| 7 | Plot VES parameter sensitivity | Check numerical derivatives of log apparent resistivity against two-layer reference responses before interpreting parameter trade-offs. |
-| 8 | Offer a robust loss for outliers | Compare recovery on seeded noisy surveys with and without isolated bad readings. Report the original residuals alongside the robust objective. |
-| 9 | Support multiple seismic shots | Preserve shot and receiver coordinates, then test reciprocal travel times on a flat interface before considering dipping layers. |
-| 10 | Add a Wenner array option | Implement a separate forward response and compare it against independent reference data, including the homogeneous half-space limit. |
+See the [workbench instructions](README.md#interactive-browser-workbench), [survey tests](tests/web/survey.test.mjs), [array and inversion checks](tests/web/analysis.test.mjs) and [browser smoke test](tests/web/browser_smoke.py).
 
 ## Research basis
 

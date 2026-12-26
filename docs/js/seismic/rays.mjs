@@ -33,5 +33,18 @@ export function solveRays({ v1, v2, h }) {
     return { direct, reflected, head, first };
   }
 
-  return { critical, at };
+  // Reflect and translate the zero-offset solution into survey coordinates.
+  function between(shot, receiver) {
+    if (![shot, receiver].every(Number.isFinite)) throw new RangeError('Use finite survey coordinates.');
+    const direction = receiver < shot ? -1 : 1;
+    const arrivals = at(Math.abs(receiver - shot));
+    for (const wave of [arrivals.direct, arrivals.reflected, arrivals.head]) {
+      if (!wave) continue;
+      wave.points = wave.points.map(([x, depth]) => [shot + direction * x, depth]);
+      wave.points[wave.points.length - 1] = [receiver, 0];
+    }
+    return arrivals;
+  }
+
+  return { critical, at, between };
 }
