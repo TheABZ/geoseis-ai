@@ -94,7 +94,8 @@ def check_seismic(page):
 def run(url):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
-        for width in [1440, 390, 320]:
+        width_setting = os.getenv("VIEWPORT_WIDTH")
+        for width in ([int(width_setting)] if width_setting else [1440, 390, 320]):
             context = browser.new_context(
                 viewport={"width": width, "height": 890},
                 has_touch=width < 500, is_mobile=width < 500,
