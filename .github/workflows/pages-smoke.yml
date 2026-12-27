@@ -1,0 +1,43 @@
+name: Workbench browser checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'tests/web/browser_smoke.py'
+      - '.github/workflows/pages-smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: ${{ github.event_name == 'workflow_dispatch' && 'Live Pages' || 'PR build' }} at ${{ matrix.width }}px
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [1440, 390, 320]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install playwright==1.55.0
+      - name: Exercise all ten workbench features
+        env:
+          VIEWPORT_WIDTH: ${{ matrix.width }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            python tests/web/browser_smoke.py https://theabz.github.io/geoseis-ai/
+          else
+            python -m http.server 3000 --bind 127.0.0.1 --directory docs &
+            server=$!
+            trap 'kill "$server"' EXIT
+            curl --retry 5 --retry-connrefused --fail --silent http://127.0.0.1:3000/ -o /dev/null
+            python tests/web/browser_smoke.py http://127.0.0.1:3000/
+          fi

@@ -276,7 +276,9 @@ export function mountVes(panel, params = new URLSearchParams()) {
   }
 
   function parameter(label, bounds, value, change, index) {
-    const row = rangeControl(label, bounds, value, change, { logarithmic: true, precision: 0.1 });
+    const row = rangeControl(label, bounds, value, change, {
+      logarithmic: true, precision: 0.1, exact: fixed[index],
+    });
     const hold = document.createElement('label');
     hold.className = 'check inverse hold';
     const box = document.createElement('input');
@@ -288,6 +290,10 @@ export function mountVes(panel, params = new URLSearchParams()) {
       stop();
       clearFits();
       fixed[index] = box.checked;
+      if (box.checked) {
+        // The previous inversion may have produced a rounded display value.
+        row.querySelector('.number').value = [...model.resistivities, ...model.thicknesses][index];
+      }
       message(manualMessage);
       render();
     });

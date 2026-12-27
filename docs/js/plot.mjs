@@ -154,7 +154,7 @@ export function responsivePlot(host, render) {
 
 export const chartWidth = host => Math.max(275, Math.round(host.clientWidth || 800));
 
-export function rangeControl(label, bounds, value, change, { logarithmic = false, precision = 1 } = {}) {
+export function rangeControl(label, bounds, value, change, { logarithmic = false, precision = 1, exact = false } = {}) {
   const [min, max] = bounds;
   const row = document.createElement('div');
   row.className = 'control-field';
@@ -179,7 +179,7 @@ export function rangeControl(label, bounds, value, change, { logarithmic = false
   range.step = logarithmic ? 1 : precision;
 
   const toRange = next => logarithmic ? logSteps * Math.log(next / min) / Math.log(max / min) : next;
-  let current = Number(value.toFixed(2));
+  let current = value;
   function paintRange(next) {
     range.setAttribute('aria-valuetext', format(next));
     const fraction = (Number(range.value) - Number(range.min)) / (Number(range.max) - Number(range.min));
@@ -220,6 +220,9 @@ export function rangeControl(label, bounds, value, change, { logarithmic = false
   number.addEventListener('change', commitNumber);
   number.addEventListener('blur', commitNumber);
   set(current);
+  // Only shorten the displayed estimate. Keep the physical value for restoring
+  // an invalid edit, and show held measurements at their original precision.
+  if (!exact) number.value = Number(current.toFixed(2));
   row.append(title, range, number);
   return row;
 }
