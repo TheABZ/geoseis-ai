@@ -44,6 +44,7 @@ def check_field_fit(page):
     """Use a homogeneous earth so both positive and negative errors are known."""
     page.select_option("#ves-layers", "2")
     fields = page.locator("#layer-editor .number")
+    expect(fields).to_have_count(3)
     for field, value in zip(fields.all(), ["100", "8.123", "100"], strict=True):
         field.fill(value)
     page.select_option("#ves-preset", "custom")
@@ -77,6 +78,10 @@ def check_field_fit(page):
     assert b"h_m=[8.123]" in download(page, "#ves-csv")
     displayed = fields.nth(1).input_value()
     assert displayed == "8.123", f"Held thickness displayed as {displayed} m, CSV preserves 8.123 m"
+    reopen_model(page)
+    page.click("#inversion-mode")
+    expect(holds.nth(1)).to_be_checked()
+    expect(fields.nth(1)).to_have_value("8.123")
     check_layout(page)
 
 
@@ -103,8 +108,12 @@ def check_array_response(page):
 
 def check_spread(page):
     """Exercise both first-arrival branches and a crossover tie at 400 m."""
-    page.click("#tab-seismic")
+    if page.evaluate("navigator.maxTouchPoints"):
+        page.tap("#tab-seismic")
+    else:
+        page.click("#tab-seismic")
     fields = page.locator("#seismic-inputs .number")
+    expect(fields).to_have_count(4)
     for field, value in zip(fields.all(), ["1500", "2500", "100", "600"], strict=True):
         field.fill(value)
     for count in [6, 12, 24, 36, 48]:
@@ -169,7 +178,10 @@ def check_ves(page):
 
 
 def check_seismic(page):
-    page.click("#tab-seismic")
+    if page.evaluate("navigator.maxTouchPoints"):
+        page.tap("#tab-seismic")
+    else:
+        page.click("#tab-seismic")
     page.fill("#shot-list", "-200, 0, 3200")
     page.click("#apply-shots")
     page.select_option("#active-shot", "3200")
