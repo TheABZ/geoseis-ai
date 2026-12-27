@@ -108,7 +108,9 @@ The Python tests cover CFL rejection, repeatability, wavefield symmetry, the res
 
 The [array and survey tests](tests/web/analysis.test.mjs) compare Wenner predictions and both arrays’ sensitivity estimates against two-layer image-source calculations. They also check recovery after an isolated outlier, fixed parameters across starting models and reciprocal ray paths.
 
-For the optional Chromium checks, serve `docs/` on port 3000 as above. Run these commands in a separate terminal with Python Playwright installed. Set `CHROMIUM_PATH` to use an existing Chromium executable instead of installing a browser.
+[Workbench browser checks](.github/workflows/pages-smoke.yml) tests the proposed site on workbench pull requests. To verify the published GitHub Pages site, choose **Actions → Workbench browser checks → Run workflow** on `main`. Chromium exercises the workbench at 1440 px and emulates touch at 390 and 320 px. The checks include field-data calculations, held values, fit comparisons, both arrays, sensitivity, receiver coverage, multiple shots, model links and downloads.
+
+For local Chromium checks, serve `docs/` on port 3000 as above. Run these commands in a separate terminal with Python Playwright installed. Set `CHROMIUM_PATH` to use an existing Chromium executable instead of installing a browser.
 
 ```sh
 python -m pip install playwright
