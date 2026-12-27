@@ -1,4 +1,6 @@
 """Optional Playwright checks for the workbench. Pass a URL ending in /."""
+import csv
+import math
 import os
 import sys
 from pathlib import Path
@@ -32,13 +34,114 @@ def reopen_model(page):
     return link
 
 
+def table(page, selector):
+    metadata, *lines = download(page, selector).decode().splitlines()
+    assert metadata.startswith("# ")
+    return list(csv.DictReader(lines))
+
+
+def check_field_fit(page):
+    """Use a homogeneous earth so both positive and negative errors are known."""
+    page.select_option("#ves-layers", "2")
+    fields = page.locator("#layer-editor .number")
+    for field, value in zip(fields.all(), ["100", "8.123", "100"], strict=True):
+        field.fill(value)
+    page.select_option("#ves-preset", "custom")
+    page.fill("#field-input", "1,10,1\n2,100,2\n10,1000,0")
+    page.click("#apply-field")
+    expect(page.locator("#field-error")).to_contain_text("Line 3")
+    expect(page.locator("#run-inversion")).to_be_disabled()
+    page.fill("#field-input", "1,10,1\n2,100,2\n10,1000,4")
+    page.click("#apply-field")
+    expected = math.sqrt((1 + 1 / 16) / (1 + 1 / 4 + 1 / 16))
+    expect(page.locator("#ves-rms")).to_have_text(f"{expected:.4f}")
+    rows = table(page, "#ves-csv")
+    assert [float(r["log10_residual"]) for r in rows] == [1, 0, -1]
+    assert [float(r["uncertainty_pct"]) for r in rows] == [1, 2, 4]
+    y = [float(dot.get_attribute("cy")) for dot in page.locator("#residual-plot circle").all()]
+    assert len(y) == 3 and y[0] < y[1] < y[2]
+    assert math.isclose(y[0] + y[2], 2 * y[1])
+    assert b"Signed VES residuals" in download(page, '#residuals button:has-text("SVG")')
+    assert download(page, '#residuals button:has-text("PNG")').startswith(b"\x89PNG")
+    page.select_option("#ves-loss", "huber")
+    expect(page.locator("#huber-score")).to_have_text(f"{expected * math.sqrt(0.0975):.4f}")
+    expect(page.locator("#ves-rms")).to_have_text(f"{expected:.4f}")
+    holds = page.locator(".hold input")
+    for checkbox in holds.all():
+        checkbox.check()
+    expect(page.locator("#run-inversion")).to_be_disabled()
+    holds.first.uncheck()
+    page.click("#run-inversion")
+    expect(page.locator("#ves-status")).to_contain_text("iterations")
+    assert float(page.inner_text("#huber-score")) < expected * math.sqrt(0.0975)
+    assert b"h_m=[8.123]" in download(page, "#ves-csv")
+    displayed = fields.nth(1).input_value()
+    assert displayed == "8.123", f"Held thickness displayed as {displayed} m, CSV preserves 8.123 m"
+    check_layout(page)
+
+
+def check_array_response(page):
+    """Compare actual exported predictions with independent two-layer images."""
+    page.select_option("#ves-layers", "2")
+    page.locator("#layer-editor .number").nth(0).fill("100")
+    page.locator("#layer-editor .number").nth(2).fill("450")
+    for array, spacing in [("schlumberger", "AB_half_m"), ("wenner", "wenner_a_m")]:
+        page.select_option("#ves-array", array)
+        rows = table(page, "#ves-csv")
+        assert len(rows) == 33
+        for row in rows:
+            a = float(row[spacing])
+            response = 1
+            for m in range(1, 101):
+                z = 2 * m * 9 / a
+                kernel = (1 + z * z) ** -1.5
+                if array == "wenner":
+                    kernel = 2 * (1 / math.hypot(1, z) - 1 / math.hypot(2, z))
+                response += 2 * (350 / 550) ** m * kernel
+            assert math.isclose(float(row["predicted_ohm_m"]), 100 * response, rel_tol=0.0005)
+
+
+def check_spread(page):
+    """Exercise both first-arrival branches and a crossover tie at 400 m."""
+    page.click("#tab-seismic")
+    fields = page.locator("#seismic-inputs .number")
+    for field, value in zip(fields.all(), ["1500", "2500", "100", "600"], strict=True):
+        field.fill(value)
+    for count in [6, 12, 24, 36, 48]:
+        page.select_option("#receiver-count", str(count))
+        expect(page.locator("#ray-section .receiver")).to_have_count(count)
+        expect(page.locator("#travel-plot .receiver")).to_have_count(count)
+        expect(page.locator("#receiver-coverage")).to_contain_text(f"{count // 3} of {count}")
+        assert len(table(page, "#seismic-csv")) == count
+    expect(page.locator("#receiver-spacing")).to_contain_text("12.5 m")
+    page.click("#pick-editor summary")
+    page.fill("#pick-input", "75,47\n600,-1")
+    page.click("#apply-picks")
+    expect(page.locator("#pick-error")).to_contain_text("Line 2")
+    page.fill("#pick-input", "75,47\n600,350.6666666666667")
+    page.click("#apply-picks")
+    expect(page.locator("#pick-summary")).to_contain_text("RMS 3.536 ms")
+    expect(page.locator("#travel-plot .pick")).to_have_count(2)
+    early, late = table(page, "#pick-csv")
+    assert math.isclose(float(early["residual_ms"]), 3)
+    assert math.isclose(float(late["residual_ms"]), -4)
+    fields.nth(1).fill("1000")
+    expect(page.locator("#receiver-coverage")).to_contain_text("No head-wave")
+    assert float(table(page, "#pick-csv")[1]["predicted_ms"]) == 400
+    page.click("#clear-picks")
+    expect(page.locator("#travel-plot .pick")).to_have_count(0)
+    check_layout(page)
+
+
 def check_ves(page):
     page.select_option("#ves-array", "wenner")
     page.select_option("#ves-loss", "huber")
     page.select_option("#ves-starts", "4")
     page.locator(".hold input").nth(1).check()
     page.click("#sensitivity summary")
+    initial_curve = page.locator("#sensitivity-plot path.predicted").get_attribute("d")
     page.select_option("#sensitivity-parameter", "3")
+    assert page.locator("#sensitivity-plot path.predicted").get_attribute("d") != initial_curve
     expect(page.locator("#sensitivity-plot circle")).to_have_count(33)
     expect(page.locator("#ves-plot")).to_contain_text("Wenner")
     initial = float(page.inner_text("#huber-score"))
@@ -104,9 +207,19 @@ def run(url):
             page = context.new_page()
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(url)
-            check_ves(page)
-            check_seismic(page)
+            for check in (check_array_response, check_spread, check_ves, check_seismic, check_field_fit):
+                response = page.goto(url)
+                if response is None:
+                    page.reload()
+                else:
+                    assert response.ok, response.status
+                try:
+                    check(page)
+                except Exception as error:
+                    if os.getenv("GITHUB_ACTIONS"):
+                        print(f"::error::{width}px {check.__name__} failed. {str(error).splitlines()[0]}")
+                    raise
+                print(f"{width}px {check.__name__} passed", flush=True)
             assert not errors, errors
             print(f"Workbench checks passed at {width}px")
             context.close()
